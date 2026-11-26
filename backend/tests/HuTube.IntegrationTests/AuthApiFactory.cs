@@ -6,6 +6,7 @@ using HuTube.Application.Videos;
 using HuTube.Infrastructure.Persistence;
 using HuTube.Infrastructure.Recommendations;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -144,6 +145,8 @@ public class AuthApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Features:PlanEnforcementEnabled", "true");
         builder.UseSetting("RabbitMq:Enabled", "false");
         builder.UseSetting("Fcm:Enabled", "false");
+        // Test hosts must not read or write the local/deployed Redis key ring.
+        builder.ConfigureServices(services => services.AddDataProtection().UseEphemeralDataProtectionProvider());
         builder.ConfigureServices(services => { services.RemoveAll<IAuthEmailSender>(); services.RemoveAll<IGoogleTokenVerifier>(); services.RemoveAll<IObjectStorage>(); services.RemoveAll<IVideoTranscoder>(); services.RemoveAll<IRecommendationSnapshotStore>(); services.AddSingleton<IAuthEmailSender>(Emails); services.AddSingleton<IGoogleTokenVerifier, TestGoogleTokenVerifier>(); services.AddSingleton<IObjectStorage>(Storage); services.AddSingleton<IVideoTranscoder, TestVideoTranscoder>(); services.AddSingleton<IRecommendationSnapshotStore>(Snapshots); });
     }
     async Task IAsyncLifetime.DisposeAsync()

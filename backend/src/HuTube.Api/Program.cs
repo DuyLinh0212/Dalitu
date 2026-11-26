@@ -109,12 +109,14 @@ builder.Services.AddHybridCache(options => {
 if (UpstashRedisClient.IsConfigured(builder.Configuration))
 {
     var redisNamespace = $"dalitu:{builder.Environment.EnvironmentName.ToLowerInvariant()}";
+    var protectionApplicationName = builder.Configuration["DataProtection:ApplicationName"];
+    if (string.IsNullOrWhiteSpace(protectionApplicationName)) protectionApplicationName = redisNamespace;
     builder.Services.AddSingleton<IDistributedCache>(services => new UpstashDistributedCache(
         services.GetRequiredService<UpstashRedisClient>(), redisNamespace + ":cache:", TimeProvider.System));
     builder.Services.AddSingleton<RedisDataProtectionRepository>(services => new(
-        services.GetRequiredService<UpstashRedisClient>(), redisNamespace + ":data-protection:keys"));
+        services.GetRequiredService<UpstashRedisClient>(), protectionApplicationName + ":data-protection:keys"));
     builder.Services.AddSingleton<DataProtectionKeyEncryptor>();
-    builder.Services.AddDataProtection().SetApplicationName(redisNamespace);
+    builder.Services.AddDataProtection().SetApplicationName(protectionApplicationName);
     builder.Services.AddOptions<KeyManagementOptions>()
         .Configure<RedisDataProtectionRepository, DataProtectionKeyEncryptor>((options, repository, encryptor) => {
             options.XmlRepository = repository;
