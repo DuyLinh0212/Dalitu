@@ -62,7 +62,7 @@ projects:
               - key: Google__ClientId
                 sync: false
               - key: Storage__Provider
-                value: Cloudinary
+                sync: false
               - key: Storage__CloudName
                 sync: false
               - key: Storage__ApiKey
@@ -94,11 +94,11 @@ projects:
               - key: VideoProcessing__FfmpegPath
                 value: ffmpeg
               - key: Email__Mode
-                value: Smtp
+                sync: false
               - key: Email__Host
                 sync: false
               - key: Email__Port
-                value: "587"
+                sync: false
               - key: Email__From
                 sync: false
               - key: Email__Username
