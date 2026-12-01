@@ -1,9 +1,11 @@
 import { csvCell } from '../../core/csv';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, map, of } from 'rxjs';
+import { Observable, concatMap, from, map, retry, throwError, timer } from 'rxjs';
 import { I18nService } from '../../core/i18n.service';
 import { RuntimeConfig } from '../../core/runtime-config';
+
+const PERMANENT_DELETE_BATCH_SIZE = 20;
 
 export interface AdminPage<T> {
   items: T[];
@@ -189,7 +191,24 @@ export class AdminVideosService {
   }
 
   permanentlyDelete(videoIds: string[], password: string): Observable<PermanentVideoDeletionResult[]> {
-    return this.http.post<PermanentVideoDeletionResult[]>(`${this.base}/videos/permanent-delete`, { videoIds, password });
+    const batches: string[][] = [];
+    for (let offset = 0; offset < videoIds.length; offset += PERMANENT_DELETE_BATCH_SIZE) {
+      batches.push(videoIds.slice(offset, offset + PERMANENT_DELETE_BATCH_SIZE));
+    }
+
+    const endpoint = `${this.base}/videos/permanent-delete`;
+    return from(batches).pipe(
+      concatMap(batch => this.http.post<PermanentVideoDeletionResult[]>(endpoint, { videoIds: batch, password }).pipe(
+        retry({
+          count: 1,
+          delay: error => {
+            if (!(error instanceof HttpErrorResponse) || error.status !== 429) return throwError(() => error);
+            const seconds = Number(error.headers.get('Retry-After'));
+            return timer((Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000);
+          }
+        })
+      ))
+    );
   }
 
   videoAction(

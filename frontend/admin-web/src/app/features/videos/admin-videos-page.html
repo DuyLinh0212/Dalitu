@@ -3,8 +3,15 @@
   @if (notice()) {
     <app-result-notice tone="success" [message]="notice()" />
   }
-  @for (failure of deleteFailures(); track $index) {
-    <app-result-notice tone="error" [message]="failure.title + ' · ' + failure.message" />
+  @if (deleteFailures().length) {
+    <details class="delete-failures">
+      <summary>{{ 'videos.deleteFailureCount' | translate:{ count: deleteFailures().length } }}</summary>
+      <ul class="delete-video-titles">
+        @for (failure of deleteFailures(); track $index) {
+          <li>{{ failure.title }} · {{ failure.message }}</li>
+        }
+      </ul>
+    </details>
   }
   @if (error() && !showActionModal() && !showEditModal() && !showStatsModal() && !showPreviewModal()) {
     <app-result-notice tone="error" [message]="error()" />
@@ -108,11 +115,11 @@
           <input type="checkbox" class="custom-check"
             [checked]="videos().length > 0 && selectedOnPage() === videos().length"
             [indeterminate]="selectedOnPage() > 0 && selectedOnPage() < videos().length"
-            [disabled]="loading() || busy() || !videos().length || (selectedVideos().size >= selectionLimit && !selectedOnPage())"
+            [disabled]="loading() || busy() || !videos().length"
             (change)="selectVideos(videos(), $any($event.target).checked)" />
           <span>{{ 'videos.deleteSelectPage' | translate }}</span>
         </label>
-        <span role="status">{{ 'videos.deleteSelected' | translate:{ count: selectedVideos().size, max: selectionLimit } }}</span>
+        <span role="status">{{ 'videos.deleteSelected' | translate:{ count: selectedVideos().size } }}</span>
         @if (selectedVideos().size) {
           <button type="button" class="btn-export-data" [disabled]="busy()" (click)="clearVideoSelection()">
             {{ 'videos.deleteClearSelection' | translate }}
@@ -282,7 +289,7 @@
                         <label class="video-selection" (click)="$event.stopPropagation()">
                           <input type="checkbox" class="custom-check" [checked]="selectedVideos().has(video.videoId)"
                             [attr.aria-label]="'videos.deleteSelectVideo' | translate:{ title: video.title }"
-                            [disabled]="busy() || (selectedVideos().size >= selectionLimit && !selectedVideos().has(video.videoId))"
+                            [disabled]="busy()"
                             (change)="selectVideos([video], $any($event.target).checked)" />
                         </label>
                       }
@@ -752,15 +759,22 @@
       [confirmLabel]="'videos.permanentDelete' | translate" tone="danger" panelClass="modal-dialog" initialFocus="field"
       [busy]="busy()" [confirmDisabled]="!deletePassword()" (cancelled)="closeDeleteDialog()" (confirmed)="submitPermanentDelete()">
       <div class="modal-body">
-        <ul class="delete-video-titles">
-          @for (entry of selectedVideos(); track entry[0]) { <li>{{ entry[1] }}</li> }
-        </ul>
-        @if (deleteError()) { <app-result-notice tone="error" [message]="deleteError()" /> }
-        <label class="modal-form-label">
-          <span>{{ 'videos.deletePassword' | translate }}</span>
-          <input type="password" class="modal-input" autocomplete="off" maxlength="256" [disabled]="busy()"
-            [ngModel]="deletePassword()" [ngModelOptions]="{ standalone: true }" (ngModelChange)="deletePassword.set($event)" />
-        </label>
+        @if (deleteProgress(); as progress) {
+          <p role="status">{{ 'videos.deleteProgress' | translate:{ processed: progress.processed, total: progress.total } }}</p>
+        } @else {
+          <ul class="delete-video-titles">
+            @for (title of deletePreviewTitles(); track $index) { <li>{{ title }}</li> }
+            @if (selectedVideos().size > deletePreviewTitles().length) {
+              <li>{{ 'videos.deleteMore' | translate:{ count: selectedVideos().size - deletePreviewTitles().length } }}</li>
+            }
+          </ul>
+          @if (deleteError()) { <app-result-notice tone="error" [message]="deleteError()" /> }
+          <label class="modal-form-label">
+            <span>{{ 'videos.deletePassword' | translate }}</span>
+            <input type="password" class="modal-input" autocomplete="off" maxlength="256"
+              [ngModel]="deletePassword()" [ngModelOptions]="{ standalone: true }" (ngModelChange)="deletePassword.set($event)" />
+          </label>
+        }
       </div>
     </app-confirm-dialog>
   }

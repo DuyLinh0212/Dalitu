@@ -1,19 +1,39 @@
-#requires -Version 7.4
+#requires -Version 5.1
 
-$password = Read-Host 'Enter the elevated video deletion password' -MaskInput
-if ($password.Length -lt 16 -or $password.Length -gt 256) {
-    throw 'Choose a password between 16 and 256 characters.'
+function Read-Password([string]$Prompt) {
+    $secret = Read-Host $Prompt -AsSecureString
+    try {
+        [System.Net.NetworkCredential]::new('', $secret).Password
+    }
+    finally {
+        $secret.Dispose()
+    }
 }
-if ($password -cne (Read-Host 'Confirm the password' -MaskInput)) {
-    throw 'The passwords did not match.'
-}
-
-# ASP.NET Identity v3 format with PBKDF2-HMAC-SHA512, matching PasswordService.
 $iterations = 210000
-$salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(16)
-$subkey = [System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
-    $password, $salt, $iterations, [System.Security.Cryptography.HashAlgorithmName]::SHA512, 32)
-$password = $null
+$salt = [byte[]]::new(16)
+$password = Read-Password 'Enter the elevated video deletion password'
+$random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$derivation = $null
+try {
+    if ($password.Length -lt 16 -or $password.Length -gt 256) {
+        throw 'Choose a password between 16 and 256 characters.'
+    }
+    if ($password -cne (Read-Password 'Confirm the password')) {
+        throw 'The passwords did not match.'
+    }
+
+    # ASP.NET Identity v3 uses PBKDF2-HMAC-SHA512, matching PasswordService.
+    $random.GetBytes($salt)
+    $derivation = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
+        $password, $salt, $iterations, [System.Security.Cryptography.HashAlgorithmName]::SHA512)
+    $subkey = $derivation.GetBytes(32)
+}
+finally {
+    $password = $null
+    if ($null -ne $derivation) { $derivation.Dispose() }
+    $random.Dispose()
+}
+
 $payload = [byte[]]::new(13 + $salt.Length + $subkey.Length)
 $payload[0] = 1
 [Array]::Copy([BitConverter]::GetBytes([System.Net.IPAddress]::HostToNetworkOrder(2)), 0, $payload, 1, 4)

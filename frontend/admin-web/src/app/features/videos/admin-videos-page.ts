@@ -3,6 +3,7 @@ import { AdminTargetActionsComponent } from '../../shared/components/admin-targe
 import { ResultNoticeComponent } from '@dalitu/ui/result-notice.component';
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal, OnInit, HostListener, DestroyRef } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 import { I18nService } from '../../core/i18n.service';
@@ -27,6 +28,7 @@ import {
 })
 export class AdminVideosPage implements OnInit {
   private readonly service = inject(AdminVideosService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
   readonly i18n = inject(I18nService);
 
@@ -124,13 +126,14 @@ export class AdminVideosPage implements OnInit {
   readonly canRemove = computed(() => this.auth.hasPermission('video.remove'));
   readonly canRestore = computed(() => this.auth.hasPermission('video.restore'));
   readonly canPermanentlyDelete = computed(() => this.auth.user()?.role === 'super_admin');
-  readonly selectionLimit = 20;
   readonly selectedVideos = signal<ReadonlyMap<string, string>>(new Map());
   readonly selectedOnPage = computed(() => this.videos().filter(video => this.selectedVideos().has(video.videoId)).length);
+  readonly deletePreviewTitles = computed(() => [...this.selectedVideos().values()].slice(0, 10));
   readonly showDeleteDialog = signal(false);
   readonly deletePassword = signal('');
   readonly deleteError = signal('');
   readonly deleteFailures = signal<{ title: string; message: string }[]>([]);
+  readonly deleteProgress = signal<{ processed: number; total: number } | null>(null);
 
   // Computed Pagination
   readonly pageCount = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize())));
@@ -175,7 +178,7 @@ export class AdminVideosPage implements OnInit {
       if (current && (current.top !== this.menuAnchorTop || current.left !== this.menuAnchorLeft)) this.closeActionMenu();
     };
     document.addEventListener('scroll', closeOnScroll, true);
-    inject(DestroyRef).onDestroy(() => document.removeEventListener('scroll', closeOnScroll, true));
+    this.destroyRef.onDestroy(() => document.removeEventListener('scroll', closeOnScroll, true));
   }
 
   ngOnInit(): void {
@@ -240,6 +243,11 @@ export class AdminVideosPage implements OnInit {
       .subscribe({
         next: result => {
           if (result && result.items) {
+            const lastPage = Math.max(1, Math.ceil(result.total / this.pageSize()));
+            if (page > lastPage) {
+              this.load(lastPage);
+              return;
+            }
             const enriched = result.items.map(v => ({
               ...v,
               durationFormatted: v.durationFormatted || this.formatDuration(v.duration),
@@ -430,7 +438,7 @@ export class AdminVideosPage implements OnInit {
       const next = new Map(current);
       for (const video of videos) {
         if (!selected) next.delete(video.videoId);
-        else if (next.size < this.selectionLimit) next.set(video.videoId, video.title);
+        else next.set(video.videoId, video.title);
       }
       return next;
     });
@@ -466,10 +474,24 @@ export class AdminVideosPage implements OnInit {
     this.deleteError.set('');
     this.deleteFailures.set([]);
     this.notice.set('');
-    this.service.permanentlyDelete([...selected.keys()], password).subscribe({
+    this.deleteProgress.set({ processed: 0, total: selected.size });
+    const remaining = new Map(selected);
+    const failures: { title: string; message: string }[] = [];
+
+    const finish = () => {
+      this.selectedVideos.set(remaining);
+      this.deleteFailures.set(failures);
+      this.deleteProgress.set(null);
+      this.busy.set(false);
+      const completed = selected.size - remaining.size;
+      if (completed) {
+        this.notice.set(this.i18n.format('videos.deleteSuccess', { count: completed }));
+        this.load();
+      }
+    };
+
+    this.service.permanentlyDelete([...selected.keys()], password).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: results => {
-        const remaining = new Map(selected);
-        const failures: { title: string; message: string }[] = [];
         for (const result of results) {
           if (result.status === 'deleted' || result.status === 'already_absent') remaining.delete(result.videoId);
           else failures.push({
@@ -477,21 +499,20 @@ export class AdminVideosPage implements OnInit {
             message: this.i18n.t(result.status === 'storage_failed' ? 'videos.deleteStorageFailed' : 'videos.deleteFailed')
           });
         }
-        this.selectedVideos.set(remaining);
-        this.deleteFailures.set(failures);
-        this.busy.set(false);
+        this.deleteProgress.update(progress => progress && { ...progress, processed: progress.processed + results.length });
+      },
+      complete: () => {
+        if (this.destroyRef.destroyed) return;
+        finish();
         this.closeDeleteDialog();
-        const completed = selected.size - remaining.size;
-        if (completed) this.notice.set(this.i18n.format('videos.deleteSuccess', { count: completed }));
-        this.load(Math.min(this.page(), Math.max(1, Math.ceil((this.total() - completed) / this.pageSize()))));
       },
       error: err => {
-        this.busy.set(false);
+        finish();
         const key = ({
           VIDEO_DELETE_PASSWORD_INVALID: 'videos.deletePasswordInvalid',
           VIDEO_DELETE_UNCONFIGURED: 'videos.deleteUnconfigured',
           RATE_LIMIT_EXCEEDED: 'videos.deleteRateLimit'
-        } as Record<string, string>)[err?.error?.code] ?? 'videos.deleteFailed';
+        } as Record<string, string>)[err?.error?.code] ?? 'videos.deleteInterrupted';
         this.deleteError.set(this.i18n.t(key));
       }
     });

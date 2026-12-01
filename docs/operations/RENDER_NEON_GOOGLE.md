@@ -19,13 +19,13 @@ Backend nhận trực tiếp `ConnectionStrings__Database` ở dạng PostgreSQL
 
 ## Mật khẩu xóa vĩnh viễn video
 
-Chạy từ thư mục dự án bằng PowerShell 7.4 trở lên. Script che mật khẩu khi nhập và chỉ xuất bản băm.
+Chạy từ thư mục dự án bằng Windows PowerShell 5.1 hoặc PowerShell 7. Script che mật khẩu khi nhập và chỉ xuất bản băm.
 
 ```powershell
-pwsh -File ./scripts/deploy/new-video-deletion-password-hash.ps1
+& ./scripts/deploy/new-video-deletion-password-hash.ps1
 ```
 
-Lưu bản băm vào `VideoDeletion__PasswordHash` tại **HuTube → Environment** rồi deploy lại API. Với một dịch vụ đang chạy, thêm biến này trực tiếp trong Dashboard. Sau đó đăng nhập Admin Web bằng tài khoản Super Admin, chọn tối đa 20 video và nhập mật khẩu cấp cao khi xác nhận. Nếu xóa tệp thất bại, video bị chặn xem và vẫn có mặt trong trang quản trị để thử lại. Lần thử lại dùng các khóa tệp đã lưu, kể cả khi một phần đã được xóa thành công. Thao tác không yêu cầu migration mới.
+Lưu bản băm vào `VideoDeletion__PasswordHash` tại **HuTube → Environment** rồi deploy lại API. Với một dịch vụ đang chạy, thêm biến này trực tiếp trong Dashboard. Sau đó đăng nhập Admin Web bằng tài khoản Super Admin, chọn video qua nhiều trang và nhập mật khẩu cấp cao một lần khi xác nhận. Admin Web tự gửi từng lô và hiển thị tiến độ. Giữ trang mở đến khi hoàn tất. Nếu xóa tệp thất bại, video bị chặn xem và vẫn có mặt trong trang quản trị để thử lại. Lần thử lại dùng các khóa tệp đã lưu, kể cả khi một phần đã được xóa thành công. Thao tác không yêu cầu migration mới.
 
 ## Chuyển lưu lượng từ AWS
 
