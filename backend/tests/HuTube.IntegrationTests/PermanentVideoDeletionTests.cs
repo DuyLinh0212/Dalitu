@@ -38,15 +38,18 @@ public sealed class PermanentVideoDeletionTests(PermanentVideoDeletionTestFactor
         var channel = new Channel { Name = "Purge test", Handle = "purge-test", OwnerUserId = superId };
         var first = NewVideo("First", "a-first", null);
         var retry = NewVideo("Retry", "m-source", "z-thumbnail");
+        var orphanPath = $"r2://hutube/video-renditions/{first.VideoId:N}/orphan.mp4";
+        var sharedPath = $"r2://hutube/video-renditions/{first.VideoId:N}/shared.mp4";
+        var retained = NewVideo("Retained", $"https://example.r2.cloudflarestorage.com/hutube/video-renditions/{first.VideoId:N}/shared.mp4?signature=test", null);
         var rendition = new VideoRendition { VideoId = retry.VideoId, QualityLabel = "360p", FileUrl = "a-rendition", Status = "ready", Width = 640, Height = 360, FileSize = 5 };
-        foreach (var key in new[] { first.VideoUrl, retry.VideoUrl, retry.ThumbnailUrl!, rendition.FileUrl })
+        foreach (var key in new[] { first.VideoUrl, retry.VideoUrl, retry.ThumbnailUrl!, rendition.FileUrl, orphanPath, sharedPath })
             factory.Storage.Objects[key] = [1];
 
         await using (var db = factory.CreateDb())
         {
             db.Channels.Add(channel);
             await db.SaveChangesAsync();
-            db.Videos.AddRange(first, retry);
+            db.Videos.AddRange(first, retry, retained);
             await db.SaveChangesAsync();
             var violationId = await db.ViolationTypes.Select(v => v.ViolationTypeId).FirstAsync();
             var report = new Report { UserId = superId, VideoId = retry.VideoId, ViolationTypeId = violationId, Description = "Purge test report" };
@@ -63,7 +66,7 @@ public sealed class PermanentVideoDeletionTests(PermanentVideoDeletionTestFactor
         Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync(Endpoint, new { videoIds = ids, password = elevated })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.PostAsJsonAsync(Endpoint, new { videoIds = ids, password = elevated })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await superClient.PostAsJsonAsync(Endpoint, new { videoIds = ids, password = "incorrect" })).StatusCode);
-        Assert.Equal(4, factory.Storage.Objects.Count);
+        Assert.Equal(6, factory.Storage.Objects.Count);
 
         factory.Storage.BeforeDelete = path => path == retry.VideoUrl
             ? Task.FromException(new ObjectStorageException("Simulated R2 failure")) : Task.CompletedTask;
@@ -72,6 +75,7 @@ public sealed class PermanentVideoDeletionTests(PermanentVideoDeletionTestFactor
         var firstResults = await response.Content.ReadFromJsonAsync<PermanentVideoDeletionResult[]>();
         Assert.NotNull(firstResults);
         Assert.Equal([new(first.VideoId, "deleted"), new(retry.VideoId, "storage_failed")], firstResults);
+        Assert.False(factory.Storage.Objects.ContainsKey(orphanPath));
         Assert.False(factory.Storage.Objects.ContainsKey(rendition.FileUrl));
         await using (var db = factory.CreateDb())
         {
@@ -87,9 +91,10 @@ public sealed class PermanentVideoDeletionTests(PermanentVideoDeletionTestFactor
         var retryResults = await response.Content.ReadFromJsonAsync<PermanentVideoDeletionResult[]>();
         Assert.NotNull(retryResults);
         Assert.Equal([new(first.VideoId, "already_absent"), new(retry.VideoId, "deleted")], retryResults);
-        Assert.Empty(factory.Storage.Objects);
+        Assert.Equal(sharedPath, Assert.Single(factory.Storage.Objects).Key);
         await using var verify = factory.CreateDb();
         Assert.False(await verify.Videos.AnyAsync(v => ids.Contains(v.VideoId)));
+        Assert.True(await verify.Videos.AnyAsync(v => v.VideoId == retained.VideoId));
         Assert.False(await verify.VideoRenditions.AnyAsync(r => ids.Contains(r.VideoId)));
         Assert.False(await verify.Reports.AnyAsync(r => r.VideoId == retry.VideoId));
         Assert.Equal(2, await verify.AuditLogs.CountAsync(a => a.ActorUserId == superId && a.Action == "admin.video.permanent_delete.completed"));

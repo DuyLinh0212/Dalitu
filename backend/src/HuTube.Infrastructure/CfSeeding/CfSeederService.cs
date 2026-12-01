@@ -255,37 +255,23 @@ public sealed class CfSeederService(
         try { VideoRules.ValidateUpload(command.ContentType, command.FileSize, long.MaxValue); }
         catch (VideoValidationException ex) { throw Error(400, ex.Code, ex.Message); }
 
-        var video = await db.Videos.SingleOrDefaultAsync(x => x.VideoId == command.VideoId, ct)
-            ?? throw Error(404, "CF_SEED_VIDEO_NOT_FOUND", "Không tìm thấy video seed.");
-        if (!IsCfSeedVideo(video.Metadata))
-            throw Error(403, "CF_SEED_VIDEO_REQUIRED", "Rendition này không thuộc video được tạo bởi CF Data Seeder.");
-
-        var existing = await db.VideoRenditions.SingleOrDefaultAsync(
-            x => x.VideoId == command.VideoId && x.QualityLabel == quality, ct);
-        if (existing?.Status == "ready")
-            return new(video.VideoId, quality, existing.Width, existing.Height, existing.FileSize, existing.Status);
-
         var extension = Path.GetExtension(command.FileName).ToLowerInvariant();
         if (extension is not (".mp4" or ".mov" or ".webm" or ".mkv")) extension = ".mp4";
-        var storedPath = await storage.SaveVideoAsync(
-            $"video-renditions/{video.VideoId:N}", $"{quality}{extension}", command.Content,
-            command.ContentType, ct);
-        var objectStored = true;
+        string? storedPath = null;
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            await PermanentVideoDeletion.LockVideoAsync(db, video.VideoId, ct);
-            if (!await db.Videos.AnyAsync(v => v.VideoId == video.VideoId && v.MediaPurgeStartedAt == null, ct))
+            await PermanentVideoDeletion.LockVideoAsync(db, command.VideoId, ct);
+            var video = await db.Videos.FromSqlInterpolated($"SELECT * FROM public.videos WHERE video_id = {command.VideoId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct) ?? throw Error(404, "CF_SEED_VIDEO_NOT_FOUND", "Không tìm thấy video seed.");
+            if (!IsCfSeedVideo(video.Metadata))
+                throw Error(403, "CF_SEED_VIDEO_REQUIRED", "Rendition này không thuộc video được tạo bởi CF Data Seeder.");
+            if (video.MediaPurgeStartedAt.HasValue)
                 throw Error(409, "VIDEO_MEDIA_PURGED", "Media video đang được xóa.");
             var current = await db.VideoRenditions.SingleOrDefaultAsync(
                 x => x.VideoId == command.VideoId && x.QualityLabel == quality, ct);
             if (current?.Status == "ready")
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                await storage.DeleteFileAsync(storedPath, CancellationToken.None);
-                objectStored = false;
                 return new(video.VideoId, quality, current.Width, current.Height, current.FileSize, current.Status);
-            }
 
             var quota = await db.ChannelQuotas.SingleOrDefaultAsync(x => x.ChannelId == video.ChannelId, ct);
             if (quota != null)
@@ -296,6 +282,8 @@ public sealed class CfSeederService(
                 quota.UpdatedAt = Now;
             }
 
+            storedPath = await storage.SaveVideoAsync(
+                $"video-renditions/{video.VideoId:N}", $"{quality}{extension}", command.Content, command.ContentType, ct);
             if (current == null)
             {
                 current = new VideoRendition { VideoId = video.VideoId, QualityLabel = quality, CreatedAt = Now };
@@ -311,13 +299,12 @@ public sealed class CfSeederService(
             current.UpdatedAt = Now;
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            objectStored = false;
 
             return new(video.VideoId, quality, current.Width, current.Height, current.FileSize, current.Status);
         }
         catch
         {
-            if (objectStored) await storage.DeleteFileAsync(storedPath, CancellationToken.None);
+            if (storedPath != null) await storage.DeleteFileAsync(storedPath, CancellationToken.None);
             throw;
         }
     }

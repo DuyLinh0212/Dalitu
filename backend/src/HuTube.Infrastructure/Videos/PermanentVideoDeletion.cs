@@ -62,16 +62,27 @@ public sealed class PermanentVideoDeletion(
         var video = await db.Videos.AsNoTracking().SingleOrDefaultAsync(v => v.VideoId == videoId, ct);
         if (video == null) return false;
 
-        var paths = (await db.VideoRenditions.Where(r => r.VideoId == videoId).Select(r => r.FileUrl).ToListAsync(ct))
-            .Append(video.VideoUrl).Append(video.ThumbnailUrl).Where(path => !string.IsNullOrWhiteSpace(path))
+        var registeredRenditions = await db.VideoRenditions.Where(r => r.VideoId == videoId).Select(r => r.FileUrl).ToListAsync(ct);
+        var storedRenditions = await storage.ListVideoRenditionPathsAsync(videoId, ct);
+        var paths = registeredRenditions.Concat(storedRenditions).Append(video.VideoUrl).Append(video.ThumbnailUrl)
+            .OfType<string>().Where(path => !string.IsNullOrWhiteSpace(path))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         var ownedPaths = new List<string>();
+        var renditionFolder = $"/video-renditions/{videoId:N}/";
         foreach (var path in paths)
         {
             await LockAsync(db, $"media:{path}", ct);
-            if (!await db.Videos.AnyAsync(v => v.VideoId != videoId && (v.VideoUrl == path || v.ThumbnailUrl == path), ct)
-                && !await db.VideoRenditions.AnyAsync(r => r.VideoId != videoId && r.FileUrl == path, ct))
-                ownedPaths.Add(path!);
+            // A legacy S3 URL can refer to the same rendition as its r2:// path.
+            var folderIndex = path.IndexOf(renditionFolder, StringComparison.Ordinal);
+            var suffix = folderIndex >= 0 ? path[folderIndex..].Split('?', 2)[0] : "";
+            var hasSuffix = suffix.Length > 0;
+            var signedSuffix = suffix + "?";
+            if (!await db.Videos.AnyAsync(v => v.VideoId != videoId && (v.VideoUrl == path || v.ThumbnailUrl == path
+                    || (hasSuffix && (v.VideoUrl.EndsWith(suffix) || v.VideoUrl.Contains(signedSuffix)
+                        || (v.ThumbnailUrl != null && (v.ThumbnailUrl.EndsWith(suffix) || v.ThumbnailUrl.Contains(signedSuffix)))))), ct)
+                && !await db.VideoRenditions.AnyAsync(r => r.VideoId != videoId && (r.FileUrl == path
+                    || (hasSuffix && (r.FileUrl.EndsWith(suffix) || r.FileUrl.Contains(signedSuffix)))), ct))
+                ownedPaths.Add(path);
         }
 
         if (video.StorageBillingOwnerUserId is Guid billingOwnerId)

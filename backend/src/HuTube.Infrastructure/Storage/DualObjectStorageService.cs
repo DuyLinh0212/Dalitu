@@ -38,6 +38,9 @@ public sealed class DualObjectStorageService(
             ? videoStorage.DeleteOwnedFileAsync(storedPath, ct)
             : imageStorage.DeleteOwnedFileAsync(storedPath, ct);
 
+    public Task<IReadOnlyList<string>> ListVideoRenditionPathsAsync(Guid videoId, CancellationToken ct = default) =>
+        videoStorage.ListVideoRenditionPathsAsync(videoId, ct);
+
     public void Dispose()
     {
         if (imageStorage is IDisposable imageDisposable) imageDisposable.Dispose();

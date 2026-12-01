@@ -46,6 +46,9 @@ public sealed class TestObjectStorage : IObjectStorage
     public Task<string> GetReadUrlAsync(string storedPath, TimeSpan lifetime, CancellationToken ct = default) => Task.FromResult(storedPath.Replace("test://", "https://storage.test/"));
     public Task<Stream> OpenReadAsync(string storedPath, CancellationToken ct = default) =>
         Task.FromResult<Stream>(new MemoryStream(Objects.TryGetValue(storedPath, out var bytes) ? bytes : throw new FileNotFoundException(), writable: false));
+    public Task<IReadOnlyList<string>> ListVideoRenditionPathsAsync(Guid videoId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<string>>(Objects.Keys.Where(path =>
+            path.StartsWith($"r2://hutube/video-renditions/{videoId:N}/", StringComparison.Ordinal)).ToArray());
     public async Task DeleteFileAsync(string relativePath, CancellationToken ct = default)
     {
         if (BeforeDelete != null) await BeforeDelete(relativePath);

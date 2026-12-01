@@ -118,6 +118,28 @@ public sealed class R2ObjectStorageService : IObjectStorage, IDisposable
         return true;
     }
 
+    public async Task<IReadOnlyList<string>> ListVideoRenditionPathsAsync(Guid videoId, CancellationToken ct = default)
+    {
+        var paths = new List<string>();
+        var request = new ListObjectsV2Request
+        {
+            BucketName = _options.BucketName,
+            Prefix = $"video-renditions/{videoId:N}/"
+        };
+
+        try
+        {
+            await foreach (var response in _client.Paginators.ListObjectsV2(request).Responses.WithCancellation(ct))
+            {
+                foreach (var item in response.S3Objects ?? [])
+                    paths.Add($"r2://{_options.BucketName}/{item.Key}");
+            }
+            return paths;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { throw new ObjectStorageException("Không thể liệt kê các bản chất lượng trên Cloudflare R2.", ex); }
+    }
+
     public async Task DeleteFileAsync(string relativePath, CancellationToken ct = default)
     {
         if (!TryObjectKey(relativePath, out var key)) return;
