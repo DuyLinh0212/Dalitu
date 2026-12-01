@@ -1,4 +1,5 @@
 using HuTube.Api.Authorization;
+using HuTube.Application.Auth;
 using HuTube.Application.Plans;
 using HuTube.Application.Policies;
 using HuTube.Application.Recommendations;
@@ -376,6 +377,22 @@ public sealed class AdminController(
     [HttpPost("videos/{videoId:guid}/restore"), RequirePermission(AdminPermissions.VideoRestore)]
     public async Task<IActionResult> RestoreAdminVideoAsync(Guid videoId, [FromBody] AdminContentActionRequest request, CancellationToken ct)
     { await adminContent.ChangeVideoStatusAsync(UserId, videoId, "restore", request, ct); return NoContent(); }
+
+    [HttpPost("videos/permanent-delete"), RequireSuperAdmin, EnableRateLimiting("permanent-video-delete"), RequestSizeLimit(8192)]
+    public async Task<IReadOnlyList<PermanentVideoDeletionResult>> PermanentlyDeleteVideosAsync(
+        [FromBody] PermanentlyDeleteVideosRequest request, [FromServices] IConfiguration configuration,
+        [FromServices] IPasswordService passwords, [FromServices] PermanentVideoDeletion deletion, CancellationToken ct)
+    {
+        var passwordHash = configuration["VideoDeletion:PasswordHash"];
+        if (string.IsNullOrWhiteSpace(passwordHash))
+            throw new AuthException(503, "VIDEO_DELETE_UNCONFIGURED", "Chưa cấu hình mật khẩu xóa vĩnh viễn video.");
+        if (!passwords.Verify(request.Password, passwordHash))
+            throw new AuthException(403, "VIDEO_DELETE_PASSWORD_INVALID", "Mật khẩu xóa vĩnh viễn không đúng.");
+        if (request.VideoIds.Contains(Guid.Empty))
+            throw new AuthException(400, "VIDEO_DELETE_INVALID_IDS", "Danh sách chứa mã video không hợp lệ.");
+
+        return await deletion.DeleteAsync(UserId, request.VideoIds, ct);
+    }
 
     // ================= SPRINT 6: MODERATION REPORTS =================
 

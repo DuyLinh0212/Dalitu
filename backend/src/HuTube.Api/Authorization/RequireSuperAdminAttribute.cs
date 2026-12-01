@@ -25,7 +25,7 @@ public sealed class RequireSuperAdminAttribute : Attribute, IAsyncActionFilter
                              select user.UserId).AnyAsync(http.RequestAborted);
         if (!allowed)
         {
-            await ApiErrors.WriteAsync(http, 403, "SUPER_ADMIN_REQUIRED", "Chỉ Super Admin được quản trị thuật toán đề xuất.");
+            await ApiErrors.WriteAsync(http, 403, "SUPER_ADMIN_REQUIRED", "Chỉ Super Admin được thực hiện thao tác này.");
             return;
         }
         await next();

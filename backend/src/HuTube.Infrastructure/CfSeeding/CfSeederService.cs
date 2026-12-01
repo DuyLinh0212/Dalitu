@@ -12,6 +12,7 @@ using HuTube.Domain.Rbac;
 using HuTube.Domain.Users;
 using HuTube.Domain.Videos;
 using HuTube.Infrastructure.Persistence;
+using HuTube.Infrastructure.Videos;
 using Microsoft.EntityFrameworkCore;
 
 namespace HuTube.Infrastructure.CfSeeding;
@@ -273,6 +274,9 @@ public sealed class CfSeederService(
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            await PermanentVideoDeletion.LockVideoAsync(db, video.VideoId, ct);
+            if (!await db.Videos.AnyAsync(v => v.VideoId == video.VideoId && v.MediaPurgeStartedAt == null, ct))
+                throw Error(409, "VIDEO_MEDIA_PURGED", "Media video đang được xóa.");
             var current = await db.VideoRenditions.SingleOrDefaultAsync(
                 x => x.VideoId == command.VideoId && x.QualityLabel == quality, ct);
             if (current?.Status == "ready")

@@ -123,6 +123,14 @@ export class AdminVideosPage implements OnInit {
   readonly canUnhide = computed(() => this.auth.hasPermission('video.unhide'));
   readonly canRemove = computed(() => this.auth.hasPermission('video.remove'));
   readonly canRestore = computed(() => this.auth.hasPermission('video.restore'));
+  readonly canPermanentlyDelete = computed(() => this.auth.user()?.role === 'super_admin');
+  readonly selectionLimit = 20;
+  readonly selectedVideos = signal<ReadonlyMap<string, string>>(new Map());
+  readonly selectedOnPage = computed(() => this.videos().filter(video => this.selectedVideos().has(video.videoId)).length);
+  readonly showDeleteDialog = signal(false);
+  readonly deletePassword = signal('');
+  readonly deleteError = signal('');
+  readonly deleteFailures = signal<{ title: string; message: string }[]>([]);
 
   // Computed Pagination
   readonly pageCount = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize())));
@@ -415,6 +423,78 @@ export class AdminVideosPage implements OnInit {
     this.showActionModal.set(false);
     this.actionModalType.set(null);
     this.actionModalVideo.set(null);
+  }
+
+  selectVideos(videos: AdminVideo[], selected: boolean): void {
+    this.selectedVideos.update(current => {
+      const next = new Map(current);
+      for (const video of videos) {
+        if (!selected) next.delete(video.videoId);
+        else if (next.size < this.selectionLimit) next.set(video.videoId, video.title);
+      }
+      return next;
+    });
+  }
+
+  clearVideoSelection(): void {
+    this.selectedVideos.set(new Map());
+    this.deleteFailures.set([]);
+  }
+
+  openDeleteDialog(): void {
+    if (!this.canPermanentlyDelete() || !this.selectedVideos().size || this.busy()) return;
+    this.deletePassword.set('');
+    this.deleteError.set('');
+    this.deleteFailures.set([]);
+    this.showDeleteDialog.set(true);
+  }
+
+  closeDeleteDialog(): void {
+    if (this.busy()) return;
+    this.deletePassword.set('');
+    this.deleteError.set('');
+    this.showDeleteDialog.set(false);
+  }
+
+  submitPermanentDelete(): void {
+    const selected = this.selectedVideos();
+    const password = this.deletePassword();
+    if (!this.canPermanentlyDelete() || !selected.size || !password || this.busy()) return;
+
+    this.busy.set(true);
+    this.deletePassword.set('');
+    this.deleteError.set('');
+    this.deleteFailures.set([]);
+    this.notice.set('');
+    this.service.permanentlyDelete([...selected.keys()], password).subscribe({
+      next: results => {
+        const remaining = new Map(selected);
+        const failures: { title: string; message: string }[] = [];
+        for (const result of results) {
+          if (result.status === 'deleted' || result.status === 'already_absent') remaining.delete(result.videoId);
+          else failures.push({
+            title: selected.get(result.videoId) ?? result.videoId,
+            message: this.i18n.t(result.status === 'storage_failed' ? 'videos.deleteStorageFailed' : 'videos.deleteFailed')
+          });
+        }
+        this.selectedVideos.set(remaining);
+        this.deleteFailures.set(failures);
+        this.busy.set(false);
+        this.closeDeleteDialog();
+        const completed = selected.size - remaining.size;
+        if (completed) this.notice.set(this.i18n.format('videos.deleteSuccess', { count: completed }));
+        this.load(Math.min(this.page(), Math.max(1, Math.ceil((this.total() - completed) / this.pageSize()))));
+      },
+      error: err => {
+        this.busy.set(false);
+        const key = ({
+          VIDEO_DELETE_PASSWORD_INVALID: 'videos.deletePasswordInvalid',
+          VIDEO_DELETE_UNCONFIGURED: 'videos.deleteUnconfigured',
+          RATE_LIMIT_EXCEEDED: 'videos.deleteRateLimit'
+        } as Record<string, string>)[err?.error?.code] ?? 'videos.deleteFailed';
+        this.deleteError.set(this.i18n.t(key));
+      }
+    });
   }
 
   submitAction(): void {

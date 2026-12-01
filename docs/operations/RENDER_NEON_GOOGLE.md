@@ -2,22 +2,36 @@
 
 Backend nhận trực tiếp `ConnectionStrings__Database` ở dạng PostgreSQL URL của Neon hoặc connection string Npgsql. URL được chuẩn hoá trong ứng dụng, nên có thể dán nguyên giá trị từ Neon vào Render; không commit URL này vào Git.
 
-`render.yaml` khai báo các biến môi trường. Tạo dịch vụ bằng **New → Blueprint** và chọn repository/nhánh `develop`, thay vì tạo Web Service thủ công như ảnh. Render sẽ nhận các key và yêu cầu điền mọi giá trị có `sync: false` ở lần sync đầu.
+`render.yaml` dùng nhánh `main` của `DuyLinh0212/Dalitu` cho project **HuTube → Production**. Blueprint dùng lại hai dịch vụ Docker **HuTube** và **HuTube-recommendation-services**, đồng thời khai báo hai Static Site **hutube-web** và **hutube-admin**. Trong Render, kiểm tra phần xem trước của Blueprint để xác nhận hai dịch vụ Docker hiện có được cập nhật theo đúng tên và các site nằm trong cùng môi trường. Nếu đã có Blueprint quản lý dịch vụ, đồng bộ Blueprint hiện có.
 
 | Key Render | Giá trị cần điền |
 | --- | --- |
 | `ConnectionStrings__Database` | PostgreSQL URL từ Neon |
-| `Auth__WebBaseUrl` | URL HTTPS của User Web, ví dụ `https://hutube-web.onrender.com` |
-| `Auth__AdminBaseUrl` | URL HTTPS của Admin Web, ví dụ `https://hutube-admin.onrender.com` |
-| `Auth__AllowedOrigins__0` | Tùy chọn: User Web local, `http://localhost:4200` |
-| `Auth__AllowedOrigins__1` | Tùy chọn: Admin Web local, `http://localhost:4201` |
+| `Auth__WebBaseUrl` | Origin User Web chính, hiện là `https://dalitu.app` |
+| `Auth__AdminBaseUrl` | Origin Admin Web chính, hiện là `https://hu-tube.vercel.app` |
+| `Auth__AllowedOrigins__0` đến `__3` | Các origin Vercel và Render trong Blueprint |
 | `Google__ClientId` | OAuth 2.0 **Web client ID** từ Google Cloud Console |
 | `CLOUDFLARE_API_TOKEN` | Token chỉ đọc analytics; cần quyền **Account → Account Analytics → Read** để lấy dung lượng bucket R2 |
+| `VideoDeletion__PasswordHash` | Bản băm mật khẩu cấp cao do chủ dự án chọn, đặt trên dịch vụ **HuTube** |
 | `Email__Host`, `Email__From`, `Email__Username`, `Email__Password` | SMTP production; dùng port 587 mặc định hoặc đổi `Email__Port` theo nhà cung cấp |
 
 `Jwt__SigningKey` được Render tự tạo khi Blueprint được tạo. Các biến `ASPNETCORE_ENVIRONMENT`, JWT issuer/audience, email mode và port HTTP có giá trị sẵn trong Blueprint.
 
-Nếu chỉ deploy API/database để phát triển, bạn có thể giữ `Auth__WebBaseUrl=http://localhost:4200` và `Auth__AdminBaseUrl=http://localhost:4201` miễn là đồng thời cấu hình hai biến `Auth__AllowedOrigins__0=http://localhost:4200` và `Auth__AllowedOrigins__1=http://localhost:4201`. Backend chỉ chấp nhận hai origin loopback được khai báo rõ; origin HTTP khác vẫn bị chặn.
+## Mật khẩu xóa vĩnh viễn video
+
+Chạy từ thư mục dự án bằng PowerShell 7.4 trở lên. Script che mật khẩu khi nhập và chỉ xuất bản băm.
+
+```powershell
+pwsh -File ./scripts/deploy/new-video-deletion-password-hash.ps1
+```
+
+Lưu bản băm vào `VideoDeletion__PasswordHash` tại **HuTube → Environment** rồi deploy lại API. Với một dịch vụ đang chạy, thêm biến này trực tiếp trong Dashboard. Sau đó đăng nhập Admin Web bằng tài khoản Super Admin, chọn tối đa 20 video và nhập mật khẩu cấp cao khi xác nhận. Nếu xóa tệp thất bại, video bị chặn xem và vẫn có mặt trong trang quản trị để thử lại. Lần thử lại dùng các khóa tệp đã lưu, kể cả khi một phần đã được xóa thành công. Thao tác không yêu cầu migration mới.
+
+## Chuyển lưu lượng từ AWS
+
+1. Kiểm tra CI của SHA trên `main`, `/health/live`, `/health` và `/api/v1/system/info` trên API Render, `/health` trên dịch vụ đề xuất, `config.json` và đường dẫn đăng nhập trên hai Static Site. Kiểm tra CORS, đăng nhập, làm mới phiên, đọc và tải video với cấu hình production, thanh toán và thông báo nếu đang sử dụng các tích hợp đó.
+2. Để giữ URL cho các ứng dụng đang chạy, thêm custom domain `api.dalitu.app` và `recommendation.dalitu.app` vào hai dịch vụ Docker tương ứng. Sau khi kiểm tra dịch vụ đích, chuyển bản ghi DNS sang đích Render, chờ xác minh TLS rồi kiểm tra lại các hostname chính thức. Với User Web trên Render, thêm `dalitu.app` vào **hutube-web**, cấu hình DNS và dùng `https://api.dalitu.app/api/v1` cho môi trường production để giữ cookie xác thực cùng site. Nếu dùng URL admin mới, cập nhật `Auth__AdminBaseUrl` và `USER_WEB_BASE_URL` theo origin thực tế.
+3. Xác minh các URL production đang phục vụ SHA đã kiểm tra. Dừng cơ chế tự triển khai EC2 sau khi lưu lượng đã chuyển và đã kiểm tra phương án rollback DNS.
 
 ## Google Cloud Console
 

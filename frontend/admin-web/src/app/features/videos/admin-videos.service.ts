@@ -17,6 +17,11 @@ export interface AdminContentAction {
   notifyOwner?: boolean;
 }
 
+export interface PermanentVideoDeletionResult {
+  videoId: string;
+  status: 'deleted' | 'already_absent' | 'storage_failed' | 'failed';
+}
+
 export interface AdminVideo {
   videoId: string;
   channelId: string;
@@ -181,6 +186,10 @@ export class AdminVideosService {
 
   updateVideo(id: string, request: UpdateAdminVideo): Observable<void> {
     return this.http.put<void>(`${this.base}/videos/${id}/metadata`, request);
+  }
+
+  permanentlyDelete(videoIds: string[], password: string): Observable<PermanentVideoDeletionResult[]> {
+    return this.http.post<PermanentVideoDeletionResult[]>(`${this.base}/videos/permanent-delete`, { videoIds, password });
   }
 
   videoAction(

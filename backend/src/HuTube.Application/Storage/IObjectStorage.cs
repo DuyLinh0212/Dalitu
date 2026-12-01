@@ -9,6 +9,7 @@ public interface IObjectStorage
     Task<Stream> OpenReadAsync(string storedPath, CancellationToken ct = default) =>
         throw new NotSupportedException("This storage provider does not support proxied reads.");
     Task DeleteFileAsync(string relativePath, CancellationToken ct = default);
+    Task DeleteOwnedFileAsync(string storedPath, CancellationToken ct = default) => DeleteFileAsync(storedPath, ct);
 }
 
 public sealed class ObjectStorageException(string message, Exception? innerException = null)

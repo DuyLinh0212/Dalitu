@@ -184,6 +184,7 @@ builder.Services.AddScoped<StrikePolicySettingsService>();
 builder.Services.AddScoped<StrikeService>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<AdminContentService>();
+builder.Services.AddScoped<PermanentVideoDeletion>();
 builder.Services.AddScoped<AdminOperationsService>();
 builder.Services.AddScoped<AdminDatabaseBackupService>();
 builder.Services.AddSingleton<BackgroundWorkWakeup<DatabaseBackupWorker>>();
@@ -315,6 +316,7 @@ builder.Services.AddRateLimiter(options => {
     options.AddPolicy("payment-webhook", context => RateLimitPolicies.FixedWindow(context, rateLimitOptions.PaymentWebhookPermitLimit, rateLimitOptions.Window));
     options.AddPolicy("feedback-survey-webhook", context => RateLimitPolicies.FixedWindow(context, 120, rateLimitOptions.Window));
     options.AddPolicy("admin", context => RateLimitPolicies.FixedWindow(context, rateLimitOptions.AdminPermitLimit, rateLimitOptions.Window));
+    options.AddPolicy("permanent-video-delete", context => RateLimitPolicies.SlidingWindow(context, 5, rateLimitOptions.Window));
     options.AddPolicy("moderation", context => RateLimitPolicies.FixedWindow(context, rateLimitOptions.ModerationPermitLimit, rateLimitOptions.Window));
     options.AddPolicy(RateLimitOptions.CommentCreationPolicy, context => RateLimitPolicies.SlidingWindow(
         context, rateLimitOptions.CommentPermitLimit, rateLimitOptions.CommentWindow));

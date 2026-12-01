@@ -33,6 +33,11 @@ public sealed class DualObjectStorageService(
             ? videoStorage.DeleteFileAsync(relativePath, ct)
             : imageStorage.DeleteFileAsync(relativePath, ct);
 
+    public Task DeleteOwnedFileAsync(string storedPath, CancellationToken ct = default) =>
+        IsVideoStoragePath(storedPath) || storedPath.Contains(".r2.cloudflarestorage.com/", StringComparison.OrdinalIgnoreCase)
+            ? videoStorage.DeleteOwnedFileAsync(storedPath, ct)
+            : imageStorage.DeleteOwnedFileAsync(storedPath, ct);
+
     public void Dispose()
     {
         if (imageStorage is IDisposable imageDisposable) imageDisposable.Dispose();

@@ -1273,10 +1273,19 @@ public sealed class ContentService(
                 throw Error(400, "THUMBNAIL_REQUIRED", "Vui lòng chọn thumbnail hoặc bật tự động tạo thumbnail.");
             }
 
-            var previousThumbnailPath = video.ThumbnailUrl;
-            video.ThumbnailUrl = newThumbnailPath;
-            video.UpdatedAt = Now;
-            await db.SaveChangesAsync(ct);
+            string? previousThumbnailPath;
+            await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+            {
+                await PermanentVideoDeletion.LockVideoAsync(db, videoId, ct);
+                await db.Entry(video).ReloadAsync(ct);
+                if (db.Entry(video).State == EntityState.Detached || video.MediaPurgeStartedAt.HasValue)
+                    throw Error(409, "VIDEO_MEDIA_PURGED", "Media video đang được xóa.");
+                previousThumbnailPath = video.ThumbnailUrl;
+                video.ThumbnailUrl = newThumbnailPath;
+                video.UpdatedAt = Now;
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            }
             persisted = true;
 
             if (!string.IsNullOrWhiteSpace(previousThumbnailPath) && !string.Equals(previousThumbnailPath, newThumbnailPath, StringComparison.Ordinal))

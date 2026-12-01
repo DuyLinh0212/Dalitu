@@ -3,6 +3,9 @@
   @if (notice()) {
     <app-result-notice tone="success" [message]="notice()" />
   }
+  @for (failure of deleteFailures(); track $index) {
+    <app-result-notice tone="error" [message]="failure.title + ' · ' + failure.message" />
+  }
   @if (error() && !showActionModal() && !showEditModal() && !showStatsModal() && !showPreviewModal()) {
     <app-result-notice tone="error" [message]="error()" />
   }
@@ -99,6 +102,25 @@
         </svg>
         {{ 'videos.export' | translate }}
       </button>
+      }
+      @if (canPermanentlyDelete()) {
+        <label class="bulk-video-select">
+          <input type="checkbox" class="custom-check"
+            [checked]="videos().length > 0 && selectedOnPage() === videos().length"
+            [indeterminate]="selectedOnPage() > 0 && selectedOnPage() < videos().length"
+            [disabled]="loading() || busy() || !videos().length || (selectedVideos().size >= selectionLimit && !selectedOnPage())"
+            (change)="selectVideos(videos(), $any($event.target).checked)" />
+          <span>{{ 'videos.deleteSelectPage' | translate }}</span>
+        </label>
+        <span role="status">{{ 'videos.deleteSelected' | translate:{ count: selectedVideos().size, max: selectionLimit } }}</span>
+        @if (selectedVideos().size) {
+          <button type="button" class="btn-export-data" [disabled]="busy()" (click)="clearVideoSelection()">
+            {{ 'videos.deleteClearSelection' | translate }}
+          </button>
+          <button type="button" class="btn-export-data btn-permanent-delete" [disabled]="busy() || loading()" (click)="openDeleteDialog()">
+            {{ 'videos.permanentDelete' | translate }}
+          </button>
+        }
       }
     </div>
   </section>
@@ -256,6 +278,14 @@
                   <!-- Video: Thumbnail + Title -->
                   <td class="col-video" [attr.data-label]="'moderation.colVideo' | translate">
                     <div class="video-cell">
+                      @if (canPermanentlyDelete()) {
+                        <label class="video-selection" (click)="$event.stopPropagation()">
+                          <input type="checkbox" class="custom-check" [checked]="selectedVideos().has(video.videoId)"
+                            [attr.aria-label]="'videos.deleteSelectVideo' | translate:{ title: video.title }"
+                            [disabled]="busy() || (selectedVideos().size >= selectionLimit && !selectedVideos().has(video.videoId))"
+                            (change)="selectVideos([video], $any($event.target).checked)" />
+                        </label>
+                      }
                       <div class="video-thumb-container">
                         @if (video.thumbnailUrl) {
                           <img [src]="video.thumbnailUrl" [alt]="video.title" class="video-thumb-img" />
@@ -715,6 +745,24 @@
         </form>
       </div>
     </div>
+  }
+
+  @if (showDeleteDialog()) {
+    <app-confirm-dialog [title]="'videos.permanentDelete' | translate" [description]="'videos.deleteWarning' | translate:{ count: selectedVideos().size }"
+      [confirmLabel]="'videos.permanentDelete' | translate" tone="danger" panelClass="modal-dialog" initialFocus="field"
+      [busy]="busy()" [confirmDisabled]="!deletePassword()" (cancelled)="closeDeleteDialog()" (confirmed)="submitPermanentDelete()">
+      <div class="modal-body">
+        <ul class="delete-video-titles">
+          @for (entry of selectedVideos(); track entry[0]) { <li>{{ entry[1] }}</li> }
+        </ul>
+        @if (deleteError()) { <app-result-notice tone="error" [message]="deleteError()" /> }
+        <label class="modal-form-label">
+          <span>{{ 'videos.deletePassword' | translate }}</span>
+          <input type="password" class="modal-input" autocomplete="off" maxlength="256" [disabled]="busy()"
+            [ngModel]="deletePassword()" [ngModelOptions]="{ standalone: true }" (ngModelChange)="deletePassword.set($event)" />
+        </label>
+      </div>
+    </app-confirm-dialog>
   }
 
   <!-- Status Action Modal -->

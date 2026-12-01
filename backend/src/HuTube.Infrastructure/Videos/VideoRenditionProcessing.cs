@@ -159,12 +159,17 @@ public sealed class VideoRenditionProcessor(
                     sourceFilePath, job.SourceQuality, quality, workingDirectory, ct);
                 if (rendition == null) continue;
 
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                await PermanentVideoDeletion.LockVideoAsync(db, job.VideoId, ct);
+                if (!await db.Videos.AnyAsync(v => v.VideoId == job.VideoId && v.MediaPurgeStartedAt == null, ct)) return;
+
                 await using var renditionStream = File.OpenRead(rendition.FilePath);
                 currentStoredPath = await storage.SaveVideoAsync(
                     $"video-renditions/{job.VideoId:N}", $"{rendition.Quality}.mp4",
                     renditionStream, "video/mp4", ct);
 
                 await PersistRenditionAsync(job.VideoId, rendition, currentStoredPath, ct);
+                await transaction.CommitAsync(ct);
                 generatedQualities.Add(rendition.Quality);
                 currentStoredPath = null;
             }

@@ -189,6 +189,7 @@
 
   .filters-row-2 {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
 
@@ -216,7 +217,35 @@
         height: 15px;
       }
     }
+
+    .btn-permanent-delete {
+      color: var(--danger, #b42318);
+      border-color: currentColor;
+    }
   }
+}
+
+.bulk-video-select,
+.video-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+
+  input { margin: 0; }
+}
+
+.video-selection {
+  flex: 0 0 2rem;
+  justify-content: center;
+}
+
+.delete-video-titles {
+  max-block-size: 9rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding-inline-start: 1.25rem;
 }
 
 // Table Card (Full Width)

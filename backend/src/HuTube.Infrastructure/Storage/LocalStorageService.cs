@@ -65,8 +65,13 @@ public sealed class LocalStorageService(IWebHostEnvironment environment, IHttpCo
         return Task.FromResult(stream);
     }
 
-    public Task DeleteFileAsync(string relativePath, CancellationToken ct = default)
+    public Task DeleteFileAsync(string relativePath, CancellationToken ct = default) => DeleteAsync(relativePath, false, ct);
+
+    public Task DeleteOwnedFileAsync(string storedPath, CancellationToken ct = default) => DeleteAsync(storedPath, true, ct);
+
+    private Task DeleteAsync(string relativePath, bool requireOwned, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(relativePath)) return Task.CompletedTask;
         const string privatePrefix = "local-private://";
         if (relativePath.StartsWith(privatePrefix, StringComparison.OrdinalIgnoreCase))
@@ -85,16 +90,25 @@ public sealed class LocalStorageService(IWebHostEnvironment environment, IHttpCo
             localPath = localPath[1..];
         localPath = localPath.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
         var uploadSegment = "uploads" + Path.DirectorySeparatorChar;
-        if (!localPath.StartsWith(uploadSegment, StringComparison.OrdinalIgnoreCase)) return Task.CompletedTask;
+        if (!localPath.StartsWith(uploadSegment, StringComparison.OrdinalIgnoreCase))
+        {
+            if (requireOwned) throw new ObjectStorageException("Đường dẫn không thuộc kho lưu trữ cục bộ.");
+            return Task.CompletedTask;
+        }
 
         var uploadRoot = Path.GetFullPath(_uploadRoot);
         var uploadRootPrefix = uploadRoot.EndsWith(Path.DirectorySeparatorChar) ? uploadRoot : uploadRoot + Path.DirectorySeparatorChar;
         var fullPath = Path.GetFullPath(Path.Combine(Path.GetFullPath(environment.ContentRootPath), localPath));
-        if (!fullPath.StartsWith(uploadRootPrefix, StringComparison.OrdinalIgnoreCase)) return Task.CompletedTask;
-        if (File.Exists(fullPath))
+        if (!fullPath.StartsWith(uploadRootPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            try { File.Delete(fullPath); }
-            catch { /* ignore cleanup errors */ }
+            if (requireOwned) throw new ObjectStorageException("Đường dẫn không thuộc kho lưu trữ cục bộ.");
+            return Task.CompletedTask;
+        }
+        try { File.Delete(fullPath); }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception ex) when (!requireOwned || ex is IOException or UnauthorizedAccessException)
+        {
+            if (requireOwned) throw new ObjectStorageException("Không thể xóa tệp cục bộ.", ex);
         }
         return Task.CompletedTask;
     }

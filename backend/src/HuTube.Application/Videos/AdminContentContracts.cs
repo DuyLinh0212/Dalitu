@@ -3,6 +3,22 @@ namespace HuTube.Application.Videos;
 public sealed record ModerationChannelOption(Guid ChannelId, string Name, string Handle, string Status);
 
 public sealed record AdminContentActionRequest(string Reason, bool NotifyOwner = true, DateTimeOffset? SuspendedUntil = null);
+
+public sealed class PermanentlyDeleteVideosRequest
+{
+    public const int MaxVideoCount = 20;
+
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.MinLength(1)]
+    [System.ComponentModel.DataAnnotations.MaxLength(MaxVideoCount)]
+    public Guid[] VideoIds { get; init; } = [];
+
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(256)]
+    public string Password { get; init; } = "";
+}
+
+public sealed record PermanentVideoDeletionResult(Guid VideoId, string Status);
 public sealed record UpdateAdminChannelRequest(string Name, string? Description, string? ContactEmail, string Reason);
 public sealed record CreateTargetStrikeRequest(string Severity, string Reason, string? PolicyCode = null, string? InternalNote = null);
 public sealed record AdminChannelListItem(Guid ChannelId, string Name, string Handle, Guid OwnerUserId, string OwnerName,

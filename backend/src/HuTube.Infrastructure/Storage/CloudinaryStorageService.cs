@@ -7,6 +7,7 @@ namespace HuTube.Infrastructure.Storage;
 public sealed class CloudinaryStorageService : IObjectStorage
 {
     private readonly Cloudinary _cloudinary;
+    private readonly string _cloudName;
 
     public CloudinaryStorageService(StorageOptions options)
     {
@@ -15,6 +16,7 @@ public sealed class CloudinaryStorageService : IObjectStorage
             || string.IsNullOrWhiteSpace(options.ApiSecret))
             throw new InvalidOperationException("Storage__CloudName, Storage__ApiKey and Storage__ApiSecret are required for Cloudinary.");
 
+        _cloudName = options.CloudName;
         _cloudinary = new Cloudinary(new CloudinaryDotNet.Account(options.CloudName, options.ApiKey, options.ApiSecret))
         {
             Api = { Secure = true }
@@ -76,10 +78,42 @@ public sealed class CloudinaryStorageService : IObjectStorage
 
     public Task<string> GetReadUrlAsync(string storedPath, TimeSpan lifetime, CancellationToken ct = default) => Task.FromResult(storedPath);
 
-    public Task DeleteFileAsync(string relativePath, CancellationToken ct = default)
+    public Task DeleteFileAsync(string relativePath, CancellationToken ct = default) => DeleteAsync(relativePath, false, ct);
+
+    public Task DeleteOwnedFileAsync(string storedPath, CancellationToken ct = default) => DeleteAsync(storedPath, true, ct);
+
+    private async Task DeleteAsync(string storedPath, bool requireOwned, CancellationToken ct)
     {
-        // Stored records currently contain delivery URLs only. Asset deletion will be wired to
-        // persisted public IDs when the Sprint 9 data-lifecycle workflow is implemented.
-        return Task.CompletedTask;
+        if (!Uri.TryCreate(storedPath, UriKind.Absolute, out var uri) || uri.Scheme != "https"
+            || !uri.Host.Equals("res.cloudinary.com", StringComparison.OrdinalIgnoreCase))
+        {
+            if (requireOwned) throw new ObjectStorageException("Đường dẫn media không thuộc kho lưu trữ đã cấu hình.");
+            return;
+        }
+
+        var parts = Uri.UnescapeDataString(uri.AbsolutePath).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 7 || parts[0] != _cloudName || parts[1] is not ("image" or "video")
+            || parts[2] != "upload" || !parts[3].StartsWith('v') || !long.TryParse(parts[3][1..], out _)
+            || parts[4] != "hutube" || parts[5] is not ("video-thumbnails" or "videos" or "video-renditions"))
+        {
+            if (requireOwned) throw new ObjectStorageException("Đường dẫn media không thuộc thư mục video Cloudinary đã cấu hình.");
+            return;
+        }
+
+        var publicId = string.Join('/', parts[4..^1].Append(Path.GetFileNameWithoutExtension(parts[^1])));
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await _cloudinary.DestroyAsync(new DeletionParams(publicId)
+            {
+                ResourceType = parts[1] == "video" ? ResourceType.Video : ResourceType.Image,
+                Invalidate = true
+            });
+            if (result.Error != null || result.Result is not ("ok" or "not found"))
+                throw new ObjectStorageException("Cloudinary từ chối xóa media video.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (ObjectStorageException) { throw; }
+        catch (Exception ex) { throw new ObjectStorageException("Không thể xóa media video trên Cloudinary.", ex); }
     }
 }

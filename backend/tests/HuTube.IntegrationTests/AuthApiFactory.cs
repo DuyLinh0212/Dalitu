@@ -34,6 +34,7 @@ public sealed class TestObjectStorage : IObjectStorage
 {
     public ConcurrentDictionary<string, byte[]> Objects { get; } = new();
     public Func<string, string, Task>? BeforeSave { get; set; }
+    public Func<string, Task>? BeforeDelete { get; set; }
     public Task<string> SaveFileAsync(string folder, string fileName, Stream content, string contentType, CancellationToken ct = default) => SaveAsync(folder, fileName, content, ct);
     public Task<string> SaveVideoAsync(string folder, string fileName, Stream content, string contentType, CancellationToken ct = default) => SaveAsync(folder, fileName, content, ct);
     private async Task<string> SaveAsync(string folder, string fileName, Stream content, CancellationToken ct)
@@ -45,7 +46,11 @@ public sealed class TestObjectStorage : IObjectStorage
     public Task<string> GetReadUrlAsync(string storedPath, TimeSpan lifetime, CancellationToken ct = default) => Task.FromResult(storedPath.Replace("test://", "https://storage.test/"));
     public Task<Stream> OpenReadAsync(string storedPath, CancellationToken ct = default) =>
         Task.FromResult<Stream>(new MemoryStream(Objects.TryGetValue(storedPath, out var bytes) ? bytes : throw new FileNotFoundException(), writable: false));
-    public Task DeleteFileAsync(string relativePath, CancellationToken ct = default) { Objects.TryRemove(relativePath, out _); return Task.CompletedTask; }
+    public async Task DeleteFileAsync(string relativePath, CancellationToken ct = default)
+    {
+        if (BeforeDelete != null) await BeforeDelete(relativePath);
+        Objects.TryRemove(relativePath, out _);
+    }
 }
 
 public sealed class TestRecommendationSnapshots : IRecommendationSnapshotStore

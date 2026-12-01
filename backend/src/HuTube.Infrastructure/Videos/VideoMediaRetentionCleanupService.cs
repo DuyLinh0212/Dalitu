@@ -102,7 +102,7 @@ public sealed class VideoMediaRetentionCleanupService(
                 {
                     await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"purge:" + video.VideoId}, 0))", ct);
                     await db.Entry(video).ReloadAsync(ct);
-                    if (video.MediaPurgedAt.HasValue || !(video.Status == "deleted" || (video.Status == "blocked" && video.ModerationStatus == "rejected"))
+                    if (db.Entry(video).State == EntityState.Detached || video.MediaPurgedAt.HasValue || !(video.Status == "deleted" || (video.Status == "blocked" && video.ModerationStatus == "rejected"))
                         || video.MediaRetentionUntil == null || video.MediaRetentionUntil > now
                         || await db.Appeals.AnyAsync(appeal => appeal.TargetType == AppealTargetTypes.Video && appeal.TargetId == video.VideoId
                             && (appeal.Status == AppealStatuses.Pending || appeal.Status == AppealStatuses.Reviewing || appeal.Status == "escalated"), ct)) continue;
@@ -113,7 +113,7 @@ public sealed class VideoMediaRetentionCleanupService(
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"purge:" + video.VideoId}, 0))", ct);
                 await db.Entry(video).ReloadAsync(ct);
-                if (video.MediaPurgedAt.HasValue) continue;
+                if (db.Entry(video).State == EntityState.Detached || video.MediaPurgedAt.HasValue) continue;
                 foreach (var path in paths)
                     await storage.DeleteFileAsync(path!, ct);
 

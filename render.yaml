@@ -1,144 +1,197 @@
-services:
-  - type: web
-    name: hutube-api
-    runtime: docker
-    region: singapore
-    plan: free
-    branch: develop
-    dockerContext: ./backend
-    dockerfilePath: ./backend/Dockerfile
-    healthCheckPath: /health/live
-    autoDeployTrigger: checksPass
-    envVars:
-      - key: ASPNETCORE_ENVIRONMENT
-        value: Staging
-      - key: ASPNETCORE_URLS
-        value: http://+:8080
-      - key: ConnectionStrings__Database
-        sync: false
-      - key: NEON_API_KEY
-        sync: false
-      - key: NEON_ORG_ID
-        sync: false
-      - key: NEON_PROJECT_ID
-        sync: false
-      - key: UPSTASH_REDIS_REST_URL
-        sync: false
-      - key: UPSTASH_REDIS_REST_TOKEN
-        sync: false
-      - key: UPSTASH_EMAIL
-        sync: false
-      - key: UPSTASH_API_KEY
-        sync: false
-      - key: UPSTASH_REDIS_DATABASE_ID
-        sync: false
-      - key: RENDER_API_KEY
-        sync: false
-      - key: Jwt__SigningKey
-        generateValue: true
-      - key: Jwt__Issuer
-        value: HuTube
-      - key: Jwt__Audience
-        value: HuTube.Clients
-      - key: Auth__WebBaseUrl
-        sync: false
-      - key: Auth__AdminBaseUrl
-        sync: false
-      - key: Auth__AllowedOrigins__0
-        value: http://localhost:4200
-      - key: Auth__AllowedOrigins__1
-        value: http://localhost:4201
-      # Render's ingress uses private 10/8 addresses. Trust forwarded client IPs
-      # only from that explicitly configured ingress network.
-      - key: ForwardedHeaders__KnownNetworks__0
-        value: 10.0.0.0/8
-      - key: Google__ClientId
-        sync: false
-      - key: Storage__Provider
-        value: Cloudinary
-      - key: Storage__CloudName
-        sync: false
-      - key: Storage__ApiKey
-        sync: false
-      - key: Storage__ApiSecret
-        sync: false
-      - key: Storage__R2__AccountId
-        sync: false
-      - key: Storage__R2__AccessKeyId
-        sync: false
-      - key: Storage__R2__SecretAccessKey
-        sync: false
-      - key: CLOUDFLARE_API_TOKEN
-        sync: false
-      - key: Storage__R2__BucketName
-        value: hutube
-      - key: Storage__R2__ReadUrlMinutes
-        value: "60"
-      - key: Recommendation__Enabled
-        value: "true"
-      - key: Recommendation__ServiceUrl
-        sync: false
-      - key: Recommendation__ServiceToken
-        sync: false
-      - key: Recommendation__AdminToken
-        sync: false
-      - key: VideoProcessing__Enabled
-        value: "true"
-      - key: VideoProcessing__FfmpegPath
-        value: ffmpeg
-      - key: Features__ModerationEnabled
-        value: "false"
-      - key: Features__PlanEnforcementEnabled
-        value: "true"
-      - key: Email__Mode
-        value: Smtp
-      - key: Email__Host
-        sync: false
-      - key: Email__Port
-        value: "587"
-      - key: Email__From
-        sync: false
-      - key: Email__Username
-        sync: false
-      - key: Email__Password
-        sync: false
-      - key: Email__Gmail__ClientId
-        sync: false
-      - key: Email__Gmail__ClientSecret
-        sync: false
-      - key: Email__Gmail__RefreshToken
-        sync: false
-  - type: web
-    name: hutube-recommendation-service
-    runtime: docker
-    region: singapore
-    plan: free
-    branch: develop
-    dockerContext: ./recommendation-service
-    dockerfilePath: ./recommendation-service/Dockerfile
-    healthCheckPath: /health
-    autoDeployTrigger: checksPass
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: HUTUBE_API_BASE_URL
-        value: https://hutube.onrender.com/api/v1
-      - key: FORWARDED_ALLOW_IPS
-        value: 127.0.0.1,10.0.0.0/8
-      # JSON array containing the deployed User Web origin (and any local previews).
-      - key: CORS_ALLOWED_ORIGINS
-        value: '["https://hutube-beta.vercel.app","http://localhost:4200","http://127.0.0.1:4200"]'
-      - key: MODEL_TYPE
-        value: item_based_cosine
-      - key: RECOMMENDER_SERVICE_TOKEN
-        sync: false
-      - key: RECOMMENDER_ADMIN_TOKEN
-        sync: false
-      - key: R2_ACCOUNT_ID
-        sync: false
-      - key: R2_ACCESS_KEY_ID
-        sync: false
-      - key: R2_SECRET_ACCESS_KEY
-        sync: false
-      - key: R2_BUCKET_NAME
-        value: hutube
+projects:
+  - name: HuTube
+    environments:
+      - name: Production
+        services:
+          - type: web
+            name: HuTube
+            runtime: docker
+            region: singapore
+            branch: main
+            dockerContext: ./backend
+            dockerfilePath: ./backend/Dockerfile
+            healthCheckPath: /health/live
+            autoDeployTrigger: checksPass
+            envVars:
+              - key: ASPNETCORE_ENVIRONMENT
+                value: Staging
+              - key: ASPNETCORE_URLS
+                value: http://+:8080
+              - key: ConnectionStrings__Database
+                sync: false
+              - key: NEON_API_KEY
+                sync: false
+              - key: NEON_ORG_ID
+                sync: false
+              - key: NEON_PROJECT_ID
+                sync: false
+              - key: UPSTASH_REDIS_REST_URL
+                sync: false
+              - key: UPSTASH_REDIS_REST_TOKEN
+                sync: false
+              - key: UPSTASH_EMAIL
+                sync: false
+              - key: UPSTASH_API_KEY
+                sync: false
+              - key: UPSTASH_REDIS_DATABASE_ID
+                sync: false
+              - key: Jwt__SigningKey
+                generateValue: true
+              - key: Jwt__Issuer
+                value: HuTube
+              - key: Jwt__Audience
+                value: HuTube.Clients
+              - key: Auth__WebBaseUrl
+                sync: false
+              - key: Auth__AdminBaseUrl
+                sync: false
+              - key: Auth__AllowedOrigins__0
+                value: https://dalitu.app
+              - key: Auth__AllowedOrigins__1
+                value: https://hu-tube.vercel.app
+              - key: Auth__AllowedOrigins__2
+                value: https://hutube-web.onrender.com
+              - key: Auth__AllowedOrigins__3
+                value: https://hutube-admin.onrender.com
+              - key: VideoDeletion__PasswordHash
+                sync: false
+              # Render's ingress uses private 10/8 addresses. Trust forwarded client IPs
+              # only from that explicitly configured ingress network.
+              - key: ForwardedHeaders__KnownNetworks__0
+                value: 10.0.0.0/8
+              - key: Google__ClientId
+                sync: false
+              - key: Storage__Provider
+                value: Cloudinary
+              - key: Storage__CloudName
+                sync: false
+              - key: Storage__ApiKey
+                sync: false
+              - key: Storage__ApiSecret
+                sync: false
+              - key: Storage__R2__AccountId
+                sync: false
+              - key: Storage__R2__AccessKeyId
+                sync: false
+              - key: Storage__R2__SecretAccessKey
+                sync: false
+              - key: CLOUDFLARE_API_TOKEN
+                sync: false
+              - key: Storage__R2__BucketName
+                value: hutube
+              - key: Storage__R2__ReadUrlMinutes
+                value: "60"
+              - key: Recommendation__Enabled
+                value: "true"
+              - key: Recommendation__ServiceUrl
+                value: https://hutube-recommendation-services.onrender.com
+              - key: Recommendation__ServiceToken
+                sync: false
+              - key: Recommendation__AdminToken
+                sync: false
+              - key: VideoProcessing__Enabled
+                value: "true"
+              - key: VideoProcessing__FfmpegPath
+                value: ffmpeg
+              - key: Email__Mode
+                value: Smtp
+              - key: Email__Host
+                sync: false
+              - key: Email__Port
+                value: "587"
+              - key: Email__From
+                sync: false
+              - key: Email__Username
+                sync: false
+              - key: Email__Password
+                sync: false
+              - key: Email__Gmail__ClientId
+                sync: false
+              - key: Email__Gmail__ClientSecret
+                sync: false
+              - key: Email__Gmail__RefreshToken
+                sync: false
+          - type: web
+            name: HuTube-recommendation-services
+            runtime: docker
+            region: singapore
+            branch: main
+            dockerContext: ./recommendation-service
+            dockerfilePath: ./recommendation-service/Dockerfile
+            healthCheckPath: /health
+            autoDeployTrigger: checksPass
+            envVars:
+              - key: APP_ENV
+                value: production
+              - key: HUTUBE_API_BASE_URL
+                value: https://hutube.onrender.com/api/v1
+              - key: FORWARDED_ALLOW_IPS
+                value: 127.0.0.1,10.0.0.0/8
+              - key: CORS_ALLOWED_ORIGINS
+                value: '["https://dalitu.app","https://hutube-web.onrender.com","https://hutube-beta.vercel.app","http://localhost:4200","http://127.0.0.1:4200"]'
+              - key: MODEL_TYPE
+                value: item_based_cosine
+              - key: RECOMMENDER_SERVICE_TOKEN
+                sync: false
+              - key: RECOMMENDER_ADMIN_TOKEN
+                sync: false
+              - key: R2_ACCOUNT_ID
+                sync: false
+              - key: R2_ACCESS_KEY_ID
+                sync: false
+              - key: R2_SECRET_ACCESS_KEY
+                sync: false
+              - key: R2_BUCKET_NAME
+                value: hutube
+
+          - type: web
+            runtime: static
+            name: hutube-web
+            branch: main
+            autoDeployTrigger: checksPass
+            buildCommand: npm --prefix frontend/user-web ci && npm --prefix frontend/user-web run build
+            staticPublishPath: ./frontend/user-web/dist/user-web/browser
+            envVars:
+              - key: NODE_VERSION
+                value: 22.22.0
+              - key: API_BASE_URL
+                value: https://hutube.onrender.com/api/v1
+              - key: RECOMMENDATION_BASE_URL
+                value: https://hutube-recommendation-services.onrender.com/api/v1
+            headers:
+              - path: /config.json
+                name: Cache-Control
+                value: no-store
+              - path: /index.html
+                name: Cache-Control
+                value: no-store
+            routes:
+              - type: rewrite
+                source: /*
+                destination: /index.html
+
+          - type: web
+            runtime: static
+            name: hutube-admin
+            branch: main
+            autoDeployTrigger: checksPass
+            buildCommand: npm --prefix frontend/admin-web ci && npm --prefix frontend/admin-web run build
+            staticPublishPath: ./frontend/admin-web/dist/admin-web/browser
+            envVars:
+              - key: NODE_VERSION
+                value: 22.22.0
+              - key: API_BASE_URL
+                value: https://hutube.onrender.com/api/v1
+              - key: USER_WEB_BASE_URL
+                value: https://hutube-web.onrender.com
+            headers:
+              - path: /config.json
+                name: Cache-Control
+                value: no-store
+              - path: /index.html
+                name: Cache-Control
+                value: no-store
+            routes:
+              - type: rewrite
+                source: /*
+                destination: /index.html

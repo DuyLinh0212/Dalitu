@@ -121,7 +121,24 @@ public sealed class R2ObjectStorageService : IObjectStorage, IDisposable
     public async Task DeleteFileAsync(string relativePath, CancellationToken ct = default)
     {
         if (!TryObjectKey(relativePath, out var key)) return;
+        await DeleteObjectAsync(key, ct);
+    }
+
+    public Task DeleteOwnedFileAsync(string storedPath, CancellationToken ct = default)
+    {
+        if (TryObjectKey(storedPath, out var key)) return DeleteObjectAsync(key, ct);
+        var bucketPrefix = $"/{_options.BucketName}/";
+        if (Uri.TryCreate(storedPath, UriKind.Absolute, out var uri) && uri.Scheme == "https"
+            && uri.Host.Equals($"{_options.AccountId}.r2.cloudflarestorage.com", StringComparison.OrdinalIgnoreCase)
+            && uri.AbsolutePath.StartsWith(bucketPrefix, StringComparison.Ordinal) && uri.AbsolutePath.Length > bucketPrefix.Length)
+            return DeleteObjectAsync(Uri.UnescapeDataString(uri.AbsolutePath[bucketPrefix.Length..]), ct);
+        throw new ObjectStorageException("Đường dẫn không thuộc bucket Cloudflare R2 đã cấu hình.");
+    }
+
+    private async Task DeleteObjectAsync(string key, CancellationToken ct)
+    {
         try { await _client.DeleteObjectAsync(_options.BucketName, key, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { throw new ObjectStorageException("Không thể xóa tệp trên Cloudflare R2.", ex); }
     }
 
