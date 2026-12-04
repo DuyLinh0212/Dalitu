@@ -24,6 +24,8 @@ projects:
                 sync: false
               - key: Database__MigrateOnStartup
                 value: "true"
+              - key: RENDER_API_KEY
+                sync: false
               - key: NEON_API_KEY
                 sync: false
               - key: NEON_ORG_ID

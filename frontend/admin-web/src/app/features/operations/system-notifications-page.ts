@@ -27,8 +27,8 @@ const SERVICE_CATALOG: SystemServiceStatus[] = [
   { key: 'api', status: 'unmonitored', detail: 'Chưa nhận dữ liệu kiểm tra từ API.', responseTimeMs: null },
   { key: 'database', status: 'unmonitored', detail: 'Chưa nhận dữ liệu kiểm tra từ API.', responseTimeMs: null },
   { key: 'redis', status: 'unmonitored', detail: 'Backend chưa kết nối Redis hoặc chưa cấu hình health check.', responseTimeMs: null },
-  { key: 'vercel', status: 'unmonitored', detail: 'Chưa nhận dữ liệu kiểm tra frontend trên Vercel.', responseTimeMs: null },
-  { key: 'ec2', status: 'unmonitored', detail: 'Chưa nhận được số đo RAM host từ EC2.', responseTimeMs: null },
+  { key: 'frontend', status: 'unmonitored', detail: 'Chưa nhận dữ liệu kiểm tra trang người dùng và trang quản trị.', responseTimeMs: null },
+  { key: 'runtime', status: 'unmonitored', detail: 'Chưa nhận số liệu RAM của API.', responseTimeMs: null },
   { key: 'storage', status: 'unmonitored', detail: 'Chưa nhận dữ liệu kiểm tra Cloudflare R2.', responseTimeMs: null },
   { key: 'signalr', status: 'unmonitored', detail: 'Chưa nhận dữ liệu kiểm tra SignalR.', responseTimeMs: null },
 ];
@@ -51,10 +51,13 @@ export class SystemNotificationsPage implements OnInit, OnDestroy {
   readonly activeTab = signal<MonitorTab>('live');
   readonly activeFilter = signal('all');
   readonly visibleServices = computed<SystemServiceStatus[]>(() => {
-    const reported = this.overview()?.services ?? [];
+    const reported = (this.overview()?.services ?? []).map(service => {
+      const key = service.key.toLowerCase();
+      return { ...service, key: key === 'ec2' ? 'runtime' : key === 'vercel' ? 'frontend' : key };
+    });
     const knownKeys = new Set(SERVICE_CATALOG.map(service => service.key));
-    const known = SERVICE_CATALOG.map(fallback => reported.find(item => item.key.toLowerCase() === fallback.key) ?? fallback);
-    return [...known, ...reported.filter(item => !knownKeys.has(item.key.toLowerCase()))];
+    const known = SERVICE_CATALOG.map(fallback => reported.find(item => item.key === fallback.key) ?? fallback);
+    return [...known, ...reported.filter(item => !knownKeys.has(item.key))];
   });
   readonly unintegratedSources = computed<UnintegratedSource[]>(() => {
     const data = this.overview();
@@ -94,8 +97,8 @@ export class SystemNotificationsPage implements OnInit, OnDestroy {
     }
     if (!data?.ec2Memory || data.ec2Memory.status !== 'available') {
       sources.push({
-        vi: data?.ec2Memory?.detail ?? 'RAM máy EC2 cần API chạy trên Linux và đọc được /proc/meminfo.',
-        en: 'EC2 host memory requires the API to run on Linux with access to /proc/meminfo.',
+        vi: data?.ec2Memory?.detail ?? 'Chưa nhận số liệu RAM của API.',
+        en: 'API memory usage is unavailable.',
       });
     }
     return sources;
@@ -230,8 +233,8 @@ export class SystemNotificationsPage implements OnInit, OnDestroy {
       api: ['Backend API', 'Backend API'],
       database: ['Neon PostgreSQL', 'Neon PostgreSQL'],
       redis: ['Redis · Upstash', 'Redis · Upstash'],
-      vercel: ['Vercel · frontend', 'Vercel · frontend'],
-      ec2: ['AWS EC2 · API server', 'AWS EC2 · API server'],
+      frontend: ['Web và Admin', 'Web and Admin'],
+      runtime: this.overview()?.ec2Memory?.provider === 'render' ? ['Render · API', 'Render · API'] : ['Máy chủ API', 'API host'],
       storage: ['Cloudflare R2', 'Cloudflare R2'],
       signalr: ['SignalR', 'SignalR'],
     };

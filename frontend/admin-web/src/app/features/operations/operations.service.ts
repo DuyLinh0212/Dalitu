@@ -29,7 +29,7 @@ export interface SystemOverview {
   r2StorageUsage?: R2StorageUsage | null;
   neonUsage?: NeonUsage | null;
   redisUsage?: RedisUsage | null;
-  ec2Memory?: Ec2MemoryUsage | null;
+  ec2Memory?: RuntimeMemoryUsage | null;
   recentActivity?: SystemActivity[];
   incidentHistory?: SystemActivity[];
 }
@@ -54,7 +54,7 @@ export interface RedisUsage {
   detail: string;
 }
 
-export interface Ec2MemoryUsage {
+export interface RuntimeMemoryUsage {
   status: string;
   totalBytes: number | null;
   usedBytes: number | null;
@@ -62,6 +62,7 @@ export interface Ec2MemoryUsage {
   usedPercent: number | null;
   sampledAt: string | null;
   detail: string;
+  provider?: 'render' | 'linux-host';
 }
 
 export interface SystemActivity {

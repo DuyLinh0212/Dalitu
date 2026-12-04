@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace HuTube.Application.Operations;
 
 public sealed record AdminSystemSignal(
@@ -81,14 +83,15 @@ public sealed record AdminRedisUsage(
     string Plan,
     string Detail);
 
-public sealed record AdminEc2MemoryUsage(
+public sealed record AdminRuntimeMemoryUsage(
     string Status,
     long? TotalBytes,
     long? UsedBytes,
     long? AvailableBytes,
     int? UsedPercent,
     DateTimeOffset? SampledAt,
-    string Detail);
+    string Detail,
+    string Provider);
 
 public sealed record AdminSystemActivity(
     DateTimeOffset OccurredAt,
@@ -110,7 +113,7 @@ public sealed record AdminSystemOverviewResponse(
     AdminR2StorageUsage R2StorageUsage,
     AdminNeonUsage NeonUsage,
     AdminRedisUsage RedisUsage,
-    AdminEc2MemoryUsage Ec2Memory,
+    [property: JsonPropertyName("ec2Memory")] AdminRuntimeMemoryUsage RuntimeMemory,
     IReadOnlyList<AdminSystemActivity> RecentActivity,
     IReadOnlyList<AdminSystemActivity> IncidentHistory);
 

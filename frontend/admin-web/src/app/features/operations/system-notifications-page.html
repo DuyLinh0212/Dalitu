@@ -24,7 +24,7 @@
     <span class="notice-icon" aria-hidden="true">i</span>
     <div>
       <strong>{{ tx('Dữ liệu thật; phạm vi đo được ghi rõ', 'Live data with its collection scope stated') }}</strong>
-      <p>{{ tx('Request được đếm tại API trên EC2 kể từ lúc tiến trình khởi động; số liệu chưa lưu bền vững, chưa gộp nhiều instance và không gồm request gọi trực tiếp recommendation.dalitu.app. Số liệu nghiệp vụ đọc từ database.', 'Requests are counted by the API process on EC2 since startup; they are not persisted or aggregated across instances and exclude direct calls to recommendation.dalitu.app. Business counts come from the database.') }}</p>
+      <p>{{ tx('Số liệu request thuộc tiến trình API hiện tại và được tính từ khi khởi động. Số liệu nghiệp vụ lấy từ cơ sở dữ liệu.', 'Request counts cover the current API process since it started. Business counts come from the database.') }}</p>
     </div>
   </aside>
 
@@ -180,21 +180,21 @@
                 <span class="panel-icon tone-orange" aria-hidden="true">▤</span>
                 <div>
                   <h2>{{ tx('Tài nguyên hệ thống', 'System resources') }}</h2>
-                  <p>{{ tx('RAM máy chủ và dung lượng các dịch vụ', 'Host memory and service storage') }}</p>
+                  <p>{{ tx('RAM của API và dung lượng các dịch vụ', 'API memory and service storage') }}</p>
                 </div>
               </div>
             </div>
-            @if (data.ec2Memory; as ec2Memory) {
+            @if (data.ec2Memory; as runtimeMemory) {
               <div class="provider-usage">
-                <div class="provider-usage-heading"><strong>{{ tx('AWS EC2 · RAM máy chủ', 'AWS EC2 · host memory') }}</strong><span>{{ providerStatus(ec2Memory.status) }}</span></div>
-                @if (ec2Memory.status === 'available') {
+                <div class="provider-usage-heading"><strong>{{ runtimeMemory.provider === 'render' ? tx('Render · RAM của API', 'Render · API memory') : tx('RAM máy chủ API', 'API host memory') }}</strong><span>{{ providerStatus(runtimeMemory.status) }}</span></div>
+                @if (runtimeMemory.status === 'available') {
                   <div class="memory-reading">
-                    <div><span>{{ tx('Đang sử dụng', 'In use') }}</span><strong>{{ formatBytes(ec2Memory.usedBytes) }} / {{ formatBytes(ec2Memory.totalBytes) }}</strong></div>
-                    <div class="resource-track"><i [style.width.%]="ec2Memory.usedPercent ?? 0"></i></div>
-                    <small>{{ ec2Memory.usedPercent == null ? '—' : formatNumber(ec2Memory.usedPercent, 1) + '%' }} · {{ tx('RAM khả dụng', 'Available') }} {{ formatBytes(ec2Memory.availableBytes) }}</small>
+                    <div><span>{{ tx('Đang sử dụng', 'In use') }}</span><strong>{{ formatBytes(runtimeMemory.usedBytes) }} / {{ formatBytes(runtimeMemory.totalBytes) }}</strong></div>
+                    <div class="resource-track"><i [style.width.%]="runtimeMemory.usedPercent ?? 0"></i></div>
+                    <small>{{ runtimeMemory.usedPercent == null ? '—' : formatNumber(runtimeMemory.usedPercent, 1) + '%' }} · {{ tx('RAM khả dụng', 'Available') }} {{ formatBytes(runtimeMemory.availableBytes) }}</small>
                   </div>
                 }
-                <p>{{ ec2Memory.detail }}</p>
+                <p>{{ runtimeMemory.detail }}</p>
               </div>
             } @else {
               <div class="unavailable-list"><span>{{ tx('Chưa đo được bộ nhớ', 'Memory reading unavailable') }}</span></div>

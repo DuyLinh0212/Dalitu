@@ -37,6 +37,7 @@ public sealed class AdminOperationsService(
     private static readonly TimeSpan R2UsageCacheDuration = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan UpstashUsageCacheDuration = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan NeonUsageCacheDuration = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan RenderMemoryCacheDuration = TimeSpan.FromMinutes(1);
     private const string CloudflareGraphQlEndpoint = "https://api.cloudflare.com/client/v4/graphql";
 
     public sealed record CounterSnapshot(long Signups, long Locked, long Abuse, long Reviews,
@@ -112,7 +113,6 @@ public sealed class AdminOperationsService(
         var apiErrors = apiTraffic.ServerErrorsLast15Minutes;
 
         var (memoryPercent, workingSetBytes, availableBytes) = ReadMemoryUsage();
-        var ec2Memory = ReadEc2MemoryUsage(now);
         var signals = new List<AdminSystemSignal>();
         if (memoryPercent is int currentMemoryPercent)
         {
@@ -175,10 +175,12 @@ public sealed class AdminOperationsService(
         overviewTimer.Stop();
         var r2StorageUsageTask = GetR2StorageUsageAsync(ct);
         var redisUsageTask = GetRedisUsageAsync(ct);
+        var runtimeMemoryTask = ReadRuntimeMemoryUsageAsync(now, ct);
         var servicesTask = GetServiceStatusesAsync(databaseTimer.Elapsed.TotalMilliseconds,
-            overviewTimer.Elapsed.TotalMilliseconds, notificationConnections.Active.Count, ec2Memory, ct);
+            overviewTimer.Elapsed.TotalMilliseconds, notificationConnections.Active.Count, runtimeMemoryTask, ct);
         var neonUsageTask = GetNeonUsageAsync(ct);
         var services = await servicesTask;
+        var runtimeMemory = await runtimeMemoryTask;
         var r2StorageUsage = await r2StorageUsageTask;
         var neonUsage = await neonUsageTask;
         var redisUsage = await redisUsageTask;
@@ -188,29 +190,30 @@ public sealed class AdminOperationsService(
 
         return new AdminSystemOverviewResponse(now, triggered.Count, triggered.Count(signal => signal.Severity == "critical"),
             signals, settings, apiTraffic, liveMetrics, services, r2StorageUsage, neonUsage, redisUsage,
-            ec2Memory, recentActivity, incidentHistory);
+            runtimeMemory, recentActivity, incidentHistory);
     }
 
     private async Task<IReadOnlyList<AdminSystemServiceStatus>> GetServiceStatusesAsync(
         double databaseResponseTimeMs,
         double overviewResponseTimeMs,
         int activeSignalRConnections,
-        AdminEc2MemoryUsage ec2Memory,
+        Task<AdminRuntimeMemoryUsage> runtimeMemoryTask,
         CancellationToken ct)
     {
         var redisTask = CheckRedisAsync(ct);
-        var vercelTask = CheckVercelAsync(ct);
+        var frontendTask = CheckFrontendAsync(ct);
         var r2Task = CheckR2Async(ct);
         var signalRTask = CheckSignalRAsync(activeSignalRConnections, ct);
+        var runtimeMemory = await runtimeMemoryTask;
 
         return
         [
             new("api", "healthy", "Endpoint giám sát vừa xử lý dữ liệu thành công.", overviewResponseTimeMs),
             new("database", "healthy", "Truy vấn database Neon/PostgreSQL thành công.", databaseResponseTimeMs),
             await redisTask,
-            new("ec2", ec2Memory.Status == "available" ? "healthy" : ec2Memory.Status,
-                ec2Memory.Detail, null),
-            await vercelTask,
+            new("runtime", runtimeMemory.Status == "available" ? "healthy" : runtimeMemory.Status,
+                runtimeMemory.Detail, null),
+            await frontendTask,
             await r2Task,
             await signalRTask
         ];
@@ -350,7 +353,7 @@ public sealed class AdminOperationsService(
         }
     }
 
-    private async Task<AdminSystemServiceStatus> CheckVercelAsync(CancellationToken ct)
+    private async Task<AdminSystemServiceStatus> CheckFrontendAsync(CancellationToken ct)
     {
         var sites = new[]
         {
@@ -359,7 +362,7 @@ public sealed class AdminOperationsService(
         }.Where(item => !string.IsNullOrWhiteSpace(item.Url))
             .DistinctBy(item => item.Url, StringComparer.OrdinalIgnoreCase).ToArray();
         if (sites.Length == 0)
-            return new("vercel", "unmonitored", "Chưa cấu hình URL frontend để kiểm tra Vercel.", null);
+            return new("frontend", "unmonitored", "Chưa cấu hình địa chỉ trang người dùng và trang quản trị.", null);
 
         var results = await Task.WhenAll(sites.Select(async site =>
             (site.Name, Result: await ProbeHttpAsync(site.Url!, ct))));
@@ -369,7 +372,7 @@ public sealed class AdminOperationsService(
             : $"{result.Name}: HTTP {result.Result.StatusCode}"));
         var status = failed.Length == 0 ? "healthy"
             : failed.Any(result => result.Result.StatusCode >= 500 || result.Result.StatusCode == 0) ? "error" : "warning";
-        return new("vercel", status, detail, results.Average(result => result.Result.ResponseTimeMs));
+        return new("frontend", status, detail, results.Average(result => result.Result.ResponseTimeMs));
     }
 
     private async Task<AdminSystemServiceStatus> CheckR2Async(CancellationToken ct)
@@ -1167,11 +1170,95 @@ public sealed class AdminOperationsService(
         catch (Exception) { return (null, null, null); }
     }
 
-    private static AdminEc2MemoryUsage ReadEc2MemoryUsage(DateTimeOffset sampledAt)
+    private Task<AdminRuntimeMemoryUsage> ReadRuntimeMemoryUsageAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        if (!configuration.GetValue<bool>("RENDER")) return Task.FromResult(ReadLinuxHostMemoryUsage(now));
+
+        var apiKey = configuration["RENDER_API_KEY"]?.Trim();
+        var serviceId = configuration["RENDER_SERVICE_ID"];
+        var instanceId = configuration["RENDER_INSTANCE_ID"];
+        if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(serviceId) || string.IsNullOrWhiteSpace(instanceId))
+            return Task.FromResult(RenderMemoryUnavailable("unmonitored", "Đo RAM trên Render cần RENDER_API_KEY và định danh instance của API."));
+
+        return GetL2Async($"operations:render-memory:v1:{instanceId}", RenderMemoryCacheDuration,
+            token => QueryRenderMemoryAsync(apiKey, serviceId, instanceId, now, token), ct);
+    }
+
+    private async Task<AdminRuntimeMemoryUsage> QueryRenderMemoryAsync(
+        string apiKey, string serviceId, string instanceId, DateTimeOffset now, CancellationToken ct)
+    {
+        var start = now.UtcDateTime.AddMinutes(-10).ToString("s", CultureInfo.InvariantCulture) + "Z";
+        var end = now.UtcDateTime.ToString("s", CultureInfo.InvariantCulture) + "Z";
+        var query = $"resource={Uri.EscapeDataString(serviceId)}&instance={Uri.EscapeDataString(instanceId)}"
+            + $"&startTime={start}&endTime={end}&resolutionSeconds=60";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(HealthProbeTimeout);
+        using var client = httpClientFactory.CreateClient();
+        try
+        {
+            var samples = await Task.WhenAll(ReadMetricAsync("memory"), ReadMetricAsync("memory-limit"));
+            if (samples[0] is not { } usage || samples[1] is not { Bytes: > 0 } limit)
+                return RenderMemoryUnavailable("unmonitored", "Render chưa có đủ mẫu sử dụng và giới hạn RAM cho instance API trong 10 phút gần đây.");
+
+            var usedPercent = (int)Math.Clamp(Math.Round(usage.Bytes * 100d / limit.Bytes), 0, 100);
+            return new("available", limit.Bytes, usage.Bytes, Math.Max(0, limit.Bytes - usage.Bytes), usedPercent,
+                usage.SampledAt, "Số liệu sử dụng và giới hạn RAM của instance API từ Render Metrics.", "render");
+
+            async Task<(long Bytes, DateTimeOffset SampledAt)?> ReadMetricAsync(string metric)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.render.com/v1/metrics/{metric}?{query}");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                using var response = await client.SendAsync(request, timeout.Token);
+                response.EnsureSuccessStatusCode();
+                using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
+                return ReadLatestRenderMemorySample(json.RootElement);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return RenderMemoryUnavailable("error", "Đọc số liệu RAM từ Render quá thời gian 3 giây.");
+        }
+        catch (HttpRequestException ex)
+        {
+            return RenderMemoryUnavailable("error", ex.StatusCode is { } status
+                ? $"Render Metrics trả HTTP {(int)status} khi đọc số liệu RAM."
+                : "Không kết nối được tới Render Metrics.");
+        }
+        catch (JsonException)
+        {
+            return RenderMemoryUnavailable("error", "Render Metrics trả dữ liệu RAM không hợp lệ.");
+        }
+    }
+
+    internal static (long Bytes, DateTimeOffset SampledAt)? ReadLatestRenderMemorySample(JsonElement metrics)
+    {
+        if (metrics.ValueKind != JsonValueKind.Array) return null;
+        (long Bytes, DateTimeOffset SampledAt)? latest = null;
+        foreach (var series in metrics.EnumerateArray())
+        {
+            if (series.ValueKind != JsonValueKind.Object || !series.TryGetProperty("values", out var values)
+                || values.ValueKind != JsonValueKind.Array) continue;
+            var unit = ReadText(series, "unit");
+            if (unit?.ToUpperInvariant() is not ("B" or "BYTE" or "BYTES" or "KB" or "MB" or "GB" or "TB")) continue;
+            foreach (var sample in values.EnumerateArray())
+            {
+                if (sample.ValueKind != JsonValueKind.Object || !sample.TryGetProperty("timestamp", out var timestamp)
+                    || timestamp.ValueKind != JsonValueKind.String || !timestamp.TryGetDateTimeOffset(out var sampledAt)
+                    || ToBytes(ReadMetricDouble(sample, "value"), unit) is not long bytes) continue;
+                if (latest is null || sampledAt > latest.Value.SampledAt) latest = (bytes, sampledAt);
+            }
+        }
+        return latest;
+    }
+
+    private static AdminRuntimeMemoryUsage RenderMemoryUnavailable(string status, string detail) =>
+        new(status, null, null, null, null, null, detail, "render");
+
+    private static AdminRuntimeMemoryUsage ReadLinuxHostMemoryUsage(DateTimeOffset sampledAt)
     {
         if (!OperatingSystem.IsLinux())
             return new("unmonitored", null, null, null, null, null,
-                "RAM host được đọc từ /proc/meminfo trên Linux EC2.");
+                "Đo RAM máy chủ yêu cầu hệ điều hành Linux.", "linux-host");
 
         try
         {
@@ -1192,19 +1279,19 @@ public sealed class AdminOperationsService(
 
             if (totalKilobytes is not > 0 || availableKilobytes is null)
                 return new("error", null, null, null, null, null,
-                    "Không tìm thấy MemTotal và MemAvailable trong /proc/meminfo.");
+                    "Không tìm thấy MemTotal và MemAvailable trong /proc/meminfo.", "linux-host");
 
             var totalBytes = checked(totalKilobytes.Value * 1024);
             var availableBytes = Math.Clamp(checked(availableKilobytes.Value * 1024), 0, totalBytes);
             var usedBytes = totalBytes - availableBytes;
             var usedPercent = (int)Math.Round(usedBytes * 100d / totalBytes);
             return new("available", totalBytes, usedBytes, availableBytes, usedPercent, sampledAt,
-                "RAM của máy EC2 đọc trực tiếp từ /proc/meminfo trên máy chủ Linux.");
+                "RAM của máy chủ Linux được đọc từ /proc/meminfo.", "linux-host");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
         {
             return new("error", null, null, null, null, null,
-                "Không thể đọc RAM host từ /proc/meminfo trong container API.");
+                "Không thể đọc RAM máy chủ từ /proc/meminfo.", "linux-host");
         }
     }
 
