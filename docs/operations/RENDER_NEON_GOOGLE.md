@@ -53,7 +53,7 @@ flutter build ipa --dart-define=GOOGLE_WEB_CLIENT_ID='<web-client-id>' --dart-de
 
 ## Migration Neon
 
-Neon database đã được migration từ source hiện tại. Mỗi lần có migration mới, chạy trước deploy:
+API trên Render kiểm tra migration khi khởi động và áp dụng migration đang chờ bằng `Database__MigrateOnStartup=true`. Luồng này dùng khóa migration của EF Core. Xem xét tương thích với phiên bản API trước khi phát hành migration. Để áp dụng migration thủ công, chạy:
 
 ```powershell
 $env:ConnectionStrings__Database = '<Neon PostgreSQL URL>'
@@ -64,7 +64,7 @@ $env:Auth__AdminBaseUrl = 'https://your-admin-web.example'
 dotnet backend/src/HuTube.Api/bin/Release/net10.0/HuTube.Api.dll --migrate
 ```
 
-Render pre-deploy command phù hợp với paid web service. Free plan không có pre-deploy command, nên chạy migration từ máy local/CI trước khi deploy; API startup không tự thay đổi schema.
+Render Free chạy bước này trong tiến trình API khi bật `Database__MigrateOnStartup`. Môi trường triển khai dùng bước migration riêng có thể để biến này tắt và chạy lệnh `--migrate` trước khi khởi động API.
 
 ## Cloudflare R2 metrics
 

@@ -351,12 +351,15 @@ builder.Services.AddRateLimiter(options => {
 });
 
 var app = builder.Build();
-if (args.Contains("--migrate"))
+var migrateOnly = args.Contains("--migrate");
+if (migrateOnly || builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<HuTubeDbContext>().Database.MigrateAsync();
-    return;
+    var database = scope.ServiceProvider.GetRequiredService<HuTubeDbContext>().Database;
+    if (migrateOnly || (await database.GetPendingMigrationsAsync()).Any())
+        await database.MigrateAsync();
 }
+if (migrateOnly) return;
 app.UseForwardedHeaders();
 app.UseMiddleware<RecommendationProxyMiddleware>();
 app.Use(async (context, next) => {

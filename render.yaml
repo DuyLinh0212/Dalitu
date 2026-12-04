@@ -17,11 +17,13 @@ projects:
               - api.dalitu.app
             envVars:
               - key: ASPNETCORE_ENVIRONMENT
-                value: Staging
+                value: Production
               - key: ASPNETCORE_URLS
                 value: http://+:8080
               - key: ConnectionStrings__Database
                 sync: false
+              - key: Database__MigrateOnStartup
+                value: "true"
               - key: NEON_API_KEY
                 sync: false
               - key: NEON_ORG_ID
@@ -171,9 +173,9 @@ projects:
               - key: NODE_VERSION
                 value: 22.22.0
               - key: API_BASE_URL
-                value: https://hutube.onrender.com/api/v1
+                value: https://api.dalitu.app/api/v1
               - key: RECOMMENDATION_BASE_URL
-                value: https://hutube-recommendation-services.onrender.com/api/v1
+                value: https://recommendation.dalitu.app/api/v1
             headers:
               - path: /config.json
                 name: Cache-Control
@@ -197,9 +199,9 @@ projects:
               - key: NODE_VERSION
                 value: 22.22.0
               - key: API_BASE_URL
-                value: https://hutube.onrender.com/api/v1
+                value: https://api.dalitu.app/api/v1
               - key: USER_WEB_BASE_URL
-                value: https://hutube-web.onrender.com
+                value: https://dalitu.app
             headers:
               - path: /config.json
                 name: Cache-Control
