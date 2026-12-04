@@ -195,11 +195,17 @@ builder.Services.AddScoped<TaxonomyService>();
 builder.Services.AddScoped<AdminUserService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 var rabbitMq = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new();
+var processOutboxInPostgres = builder.Configuration.GetValue<bool>("Notifications:ProcessOutboxInPostgres");
+if (rabbitMq.Enabled && processOutboxInPostgres)
+    throw new InvalidOperationException("Select either RabbitMQ or PostgreSQL for moderation notifications.");
 if (rabbitMq.Enabled && string.IsNullOrWhiteSpace(rabbitMq.Password))
     throw new InvalidOperationException("RabbitMq__Password is required when messaging is enabled.");
 builder.Services.AddSingleton(rabbitMq);
 builder.Services.AddSingleton<RabbitMqTransport>();
-builder.Services.AddSingleton<IModerationEventPublisher>(provider => provider.GetRequiredService<RabbitMqTransport>());
+if (processOutboxInPostgres)
+    builder.Services.AddSingleton<IModerationEventPublisher, PostgresModerationEventPublisher>();
+else
+    builder.Services.AddSingleton<IModerationEventPublisher>(provider => provider.GetRequiredService<RabbitMqTransport>());
 builder.Services.AddScoped<ModerationOutboxPublisher>();
 builder.Services.AddSingleton<BackgroundWorkWakeup<ModerationOutboxWorker>>();
 builder.Services.AddSingleton(new BackgroundWorkWakeup<NotificationDeliveryWorker>(4));
@@ -209,9 +215,13 @@ builder.Services.AddScoped<PushDeviceService>();
 builder.Services.AddSingleton(builder.Configuration.GetSection("Fcm").Get<FcmOptions>() ?? new());
 builder.Services.AddSingleton<FcmCredentialProvider>();
 builder.Services.AddHttpClient<IPushNotificationSender, FcmPushNotificationSender>(http => http.Timeout = TimeSpan.FromSeconds(15));
-builder.Services.AddHostedService<ModerationOutboxWorker>();
-builder.Services.AddHostedService<ModerationNotificationWorker>();
-builder.Services.AddHostedService<NotificationDeliveryWorker>();
+if (rabbitMq.Enabled || processOutboxInPostgres)
+{
+    builder.Services.AddHostedService<ModerationOutboxWorker>();
+    builder.Services.AddHostedService<NotificationDeliveryWorker>();
+}
+if (rabbitMq.Enabled)
+    builder.Services.AddHostedService<ModerationNotificationWorker>();
 builder.Services.AddSingleton<IVideoTranscoder, FfmpegVideoTranscoder>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, NotificationUserIdProvider>();
 builder.Services.AddSignalR();

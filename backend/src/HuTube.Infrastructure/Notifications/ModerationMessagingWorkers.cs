@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HuTube.Application.Notifications;
+using HuTube.Domain.Videos;
 using HuTube.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,13 +47,32 @@ public sealed class ModerationOutboxPublisher(HuTubeDbContext db, IModerationEve
     internal static double RetrySeconds(int attempts) => Math.Min(300, Math.Pow(2, Math.Min(attempts, 8)));
 }
 
-public sealed class ModerationOutboxWorker(IServiceScopeFactory scopes, RabbitMqOptions options,
+public sealed class PostgresModerationEventPublisher(IServiceScopeFactory scopes) : IModerationEventPublisher
+{
+    public async Task PublishAsync(ModerationOutboxEvent row, CancellationToken ct)
+    {
+        var message = JsonSerializer.Deserialize<VideoModerationEvent>(row.Payload);
+        if (message == null || message.EventId != row.EventId)
+            throw new JsonException("Invalid moderation event payload.");
+
+        // Each batch commits its inbox cursor before the outbox row is marked published.
+        // If the process stops between those commits, the next attempt resumes at that cursor.
+        bool complete;
+        do
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var fanout = scope.ServiceProvider.GetRequiredService<NotificationFanout>();
+            complete = await fanout.ProcessBatchAsync(message, ct: ct);
+        } while (!complete);
+    }
+}
+
+public sealed class ModerationOutboxWorker(IServiceScopeFactory scopes,
     BackgroundWorkWakeup<ModerationOutboxWorker> wakeup, TimeProvider clock,
     ILogger<ModerationOutboxWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Enabled) return;
         while (!stoppingToken.IsCancellationRequested)
         {
             var delay = TimeSpan.FromSeconds(30);
@@ -157,12 +177,12 @@ public sealed class ModerationNotificationWorker(IServiceScopeFactory scopes, Ra
     }
 }
 
-public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, RabbitMqOptions options,
+public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes,
     BackgroundWorkWakeup<NotificationDeliveryWorker> wakeup, TimeProvider clock,
     ILogger<NotificationDeliveryWorker> logger) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => options.Enabled
-        ? Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RunAsync(stoppingToken))) : Task.CompletedTask;
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RunAsync(stoppingToken)));
 
     private async Task RunAsync(CancellationToken stoppingToken)
     {

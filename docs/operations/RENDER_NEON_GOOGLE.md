@@ -33,6 +33,13 @@ Lưu bản băm vào `VideoDeletion__PasswordHash` tại **HuTube → Environmen
 2. Để giữ URL cho các ứng dụng đang chạy, thêm custom domain `api.dalitu.app` và `recommendation.dalitu.app` vào hai dịch vụ Docker tương ứng. Sau khi kiểm tra dịch vụ đích, chuyển bản ghi DNS sang đích Render, chờ xác minh TLS rồi kiểm tra lại các hostname chính thức. Với User Web trên Render, thêm `dalitu.app` vào **hutube-web**, cấu hình DNS và dùng `https://api.dalitu.app/api/v1` cho môi trường production để giữ cookie xác thực cùng site. Nếu dùng URL admin mới, cập nhật `Auth__AdminBaseUrl` và `USER_WEB_BASE_URL` theo origin thực tế.
 3. Xác minh các URL production đang phục vụ SHA đã kiểm tra. Dừng cơ chế tự triển khai EC2 sau khi lưu lượng đã chuyển và đã kiểm tra phương án rollback DNS.
 
+### Triển khai trên Render Free
+
+- Dùng hai custom domain Render cho `api.dalitu.app` và `recommendation.dalitu.app`. Trong vùng DNS Cloudflare, hai bản ghi này dùng chế độ DNS only. Worker [`deploy/cloudflare/render-web-proxy.mjs`](../../deploy/cloudflare/render-web-proxy.mjs) chuyển tiếp GET và HEAD cho `dalitu.app` và `admin.dalitu.app` đến hai Static Site trên Render, còn `www.dalitu.app` chuyển hướng về `dalitu.app`. Trước khi đổi nameserver tại Name.com, đối chiếu toàn bộ bản ghi đã chuyển sang Cloudflare, kể cả MX, SPF, DKIM và DMARC nếu có.
+- Cấu hình User Web và Admin Web dùng `https://api.dalitu.app/api/v1`. User Web dùng `https://recommendation.dalitu.app/api/v1`. Đặt `Auth__WebBaseUrl` và `Auth__AdminBaseUrl` theo hai tên miền web chính, thêm `https://admin.dalitu.app` vào CORS và đặt `USER_WEB_BASE_URL=https://dalitu.app` cho Admin Web.
+- Dùng `Email__Mode=GmailApi` và các khóa Gmail trên dịch vụ API. Đưa khóa dịch vụ Firebase vào Secret File `dalitu-fcm.json` trên Render và đặt `Fcm__CredentialsPath=/etc/secrets/dalitu-fcm.json`. Cấu hình khóa tạo phiên, mật khẩu xóa video, SePay và phản hồi khảo sát trước khi đưa API vào production.
+- Xác nhận hàng đợi RabbitMQ trên EC2 không còn thông báo chờ. Sau khi cấu hình và kiểm tra Firebase, đặt `RabbitMq__Enabled=false` và `Notifications__ProcessOutboxInPostgres=true` trên dịch vụ API Render. Tiến trình dùng bảng outbox và inbox PostgreSQL hiện có để xử lý thông báo. Thông báo tồn đọng tiếp tục xử lý khi API thức lại.
+
 ## Google Cloud Console
 
 Tạo OAuth 2.0 Client ID loại **Web application**, rồi thêm đúng URL User Web vào **Authorized JavaScript origins**. Luồng web dùng Google Identity Services để nhận ID token, vì vậy không cần client secret hay redirect URI. Dán Client ID đó vào `Google__ClientId` của Render. Backend kiểm tra chữ ký token, issuer, expiry, audience và `email_verified`, sau đó phát access/refresh token HuTube riêng.

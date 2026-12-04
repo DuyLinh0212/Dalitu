@@ -211,6 +211,38 @@ public sealed class ModerationMessagingIntegrationTests(AuthApiFactory factory) 
     }
 
     [Fact]
+    public async Task PostgresPublisherResumesCommittedFanoutWithoutDuplicatingDeliveries()
+    {
+        var data = await SeedAsync();
+        var message = await ApproveAsync(data);
+        Assert.False(await BatchAsync(message, size: 2));
+
+        var clock = new Clock { Now = DateTimeOffset.UtcNow.AddDays(1) };
+        var services = new ServiceCollection();
+        services.AddDbContext<HuTubeDbContext>(options => options.UseNpgsql(factory.Connection));
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddScoped<NotificationFanout>();
+        await using var provider = services.BuildServiceProvider();
+        var transport = new PostgresModerationEventPublisher(provider.GetRequiredService<IServiceScopeFactory>());
+
+        await using (var db = factory.CreateDb())
+        {
+            await db.ModerationOutboxEvents.Where(row => row.EventId != message.EventId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.AvailableAt, clock.Now.AddYears(1)));
+            Assert.True(await new ModerationOutboxPublisher(db, transport, clock).PublishNextAsync());
+        }
+
+        await using var check = factory.CreateDb();
+        var row = await check.ModerationOutboxEvents.SingleAsync(item => item.EventId == message.EventId);
+        Assert.NotNull(row.PublishedAt);
+        Assert.NotNull((await check.NotificationInboxEvents.SingleAsync(item => item.EventId == message.EventId)).CompletedAt);
+        await transport.PublishAsync(row, CancellationToken.None);
+        var recipients = await check.NotificationDeliveries.Where(item => item.EventId == message.EventId)
+            .Select(item => item.UserId).ToListAsync();
+        Assert.Equal(data.Viewers.Select(user => user.UserId).Append(data.Owner.UserId).Order(), recipients.Order());
+    }
+
+    [Fact]
     public async Task FanoutResumesInBatches_HonorsPreferences_AndDuplicateConsumersDoNotDuplicateNotifications()
     {
         var data = await SeedAsync(6);

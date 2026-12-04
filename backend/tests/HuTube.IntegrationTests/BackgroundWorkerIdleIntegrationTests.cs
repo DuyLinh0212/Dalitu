@@ -81,7 +81,7 @@ public sealed class BackgroundWorkerIdleIntegrationTests(AuthApiFactory factory)
         await using var provider = services.BuildServiceProvider();
         using var wakeup = new BackgroundWorkWakeup<ModerationOutboxWorker>();
         using var worker = new ModerationOutboxWorker(provider.GetRequiredService<IServiceScopeFactory>(),
-            new RabbitMqOptions { Enabled = true }, wakeup, clock, NullLogger<ModerationOutboxWorker>.Instance);
+            wakeup, clock, NullLogger<ModerationOutboxWorker>.Instance);
         await worker.StartAsync(CancellationToken.None);
         try
         {

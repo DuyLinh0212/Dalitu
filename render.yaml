@@ -6,12 +6,15 @@ projects:
           - type: web
             name: HuTube
             runtime: docker
+            plan: free
             region: singapore
             branch: main
             dockerContext: ./backend
             dockerfilePath: ./backend/Dockerfile
             healthCheckPath: /health/live
             autoDeployTrigger: checksPass
+            domains:
+              - api.dalitu.app
             envVars:
               - key: ASPNETCORE_ENVIRONMENT
                 value: Staging
@@ -53,7 +56,17 @@ projects:
                 value: https://hutube-web.onrender.com
               - key: Auth__AllowedOrigins__3
                 value: https://hutube-admin.onrender.com
+              - key: Auth__AllowedOrigins__4
+                value: https://admin.dalitu.app
               - key: VideoDeletion__PasswordHash
+                sync: false
+              - key: Fcm__ProjectId
+                sync: false
+              - key: Fcm__CredentialsPath
+                sync: false
+              - key: Fcm__Enabled
+                sync: false
+              - key: Notifications__ProcessOutboxInPostgres
                 sync: false
               # Render's ingress uses private 10/8 addresses. Trust forwarded client IPs
               # only from that explicitly configured ingress network.
@@ -114,12 +127,15 @@ projects:
           - type: web
             name: HuTube-recommendation-services
             runtime: docker
+            plan: free
             region: singapore
             branch: main
             dockerContext: ./recommendation-service
             dockerfilePath: ./recommendation-service/Dockerfile
             healthCheckPath: /health
             autoDeployTrigger: checksPass
+            domains:
+              - recommendation.dalitu.app
             envVars:
               - key: APP_ENV
                 value: production
